@@ -186,19 +186,19 @@ namespace WangCai
             double angle=Math.Atan2(ball.TrailY,ball.TrailX);
             for(int layer=0;layer<2;layer++)for(int i=0;i<=80;i++){
                 double u=i/80.0,len=25+67*u,side=9*Math.Sin(u*7.5+q*.32);
-                Dot(pixels,N,112+len*Math.Cos(angle)-side*Math.Sin(angle),112+len*Math.Sin(angle)+side*Math.Cos(angle),layer==0?4.1:2,layer==0?-1:unchecked((int)0xffad395a));
+                Dot(pixels,N,112+len*Math.Cos(angle)-side*Math.Sin(angle),112+len*Math.Sin(angle)+side*Math.Cos(angle),layer==0?4.1:2,layer==0?-1:unchecked((int)0xffbd480e));
             }
             for(int j=-37;j<=37;j++)for(int i=-37;i<=37;i++){
                 double r=Math.Sqrt(i*i+j*j);
                 if(r>36)continue;
-                int rgb=0xfffafa;
-                if(r<33)rgb=0x872c51;
+                int rgb=0xfffaf2;
+                if(r<33)rgb=0x8f3508;
                 if(r<30.6){
                     double x=(cs*i+sn*j)/31,y=(cs*j-sn*i)/31,z=Math.Sqrt(1-x*x-y*y);
                     double warp=(y+.53*x>.34?x-.42*y+.48*z:x-y*.74<-.21?y+.84*x-.48*z:x+.37*y-.52*z);
                     double line=Math.Cos(33*warp),light=-.42*i/31-.56*j/31+.48*z;
-                    rgb=line<-.78?0xb72954:line<-.53?0xd43e61:light<.06?0xd84465:line>.66?0xff92a1:0xf96581;
-                    if(light>.8 && line>.75)rgb=0xffbdbe;
+                    rgb=line<-.78?0x963607:line<-.53?0xb94608:light<.06?0xc24a09:line>.66?0xf78326:0xe15b0b;
+                    if(light>.8 && line>.75)rgb=0xffab4b;
                 }
                 pixels[(112+j)*N+112+i]=unchecked((int)0xff000000)|rgb;
             }

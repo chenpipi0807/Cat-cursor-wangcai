@@ -15,8 +15,9 @@ namespace WangCai
             Application.EnableVisualStyles();
             if(args.Length>0 && args[0]=="--check-audio"){using(var s=new PetSound())return s.Ready?0:2;}
             if(args.Length>0 && args[0]=="--preview") {Proof();return 0;}
-            if(args.Length>0 && args[0]=="--test") {
+            if(args.Length>0 && (args[0]=="--test" || args[0]=="--test-headless")) {
                 try{Simulate();}catch(Exception ex){Console.Error.WriteLine("Failed: "+ex.Message);return 1;}
+                if(args[0]=="--test-headless")return 0;
                 bool ok=PetForm.Smoke(); Console.WriteLine("Window test: "+ok);return ok?0:1;
             }
             bool first;

@@ -195,19 +195,28 @@ namespace WangCai
             pose=p;rig=new Rig(p);
             double h=Math.Sin(p.Yaw),k=Math.Cos(p.Yaw),e=.34,t=Math.Sqrt(1-e*e);
             across=new V(k,0,h);front=new V(-h*t,e,k*t);up=new V(h*e,t,-k*e);
-            floorY=119-9*p.Nap;
+            floorY=119-9*p.Nap-20*p.Height-12*p.Bounce;
             double a=rig.turn,b=rig.pitch,c=rig.roll;
             V right=new V(Math.Cos(a),0,-Math.Sin(a)),forward=new V(Math.Sin(a),0,Math.Cos(a)),vertical=new V(0,1,0);
             fz=forward*Math.Cos(b)+vertical*Math.Sin(b);
             V top=vertical*Math.Cos(b)-forward*Math.Sin(b);
             fy=top*Math.Cos(c)-right*Math.Sin(c);fx=right*Math.Cos(c)+top*Math.Sin(c);
             Build();
-            double w=32+Math.Abs(h)*18,r=13+Math.Abs(k)*6;
-            for(int j=(int)((floorY-r)*S);j<=(floorY+r)*S;j++)for(int i=(int)((98-w)*S);i<=(98+w)*S;i++){
+            double ground=119-9*p.Nap+52*p.Height;
+            double width=1-.46*p.Height+.24*p.Landed-.12*p.Bounce;
+            double w=(32+Math.Abs(h)*18)*width,r=(13+Math.Abs(k)*6)*width;
+            for(int j=(int)((ground-r)*S);j<=(ground+r)*S;j++)for(int i=(int)((98-w)*S);i<=(98+w)*S;i++){
                 if(color[j*W+i]!=0)continue;
-                double sx=(i/(double)S-98)/w,sy=(j/(double)S-floorY)/r;
-                int alpha=(int)(50*(1-p.Held)*Pose.Ease(1.6*(1-sx*sx-sy*sy)));
+                double sx=(i/(double)S-98)/w,sy=(j/(double)S-ground)/r;
+                int alpha=(int)((53-20*p.Height+14*p.Landed)*Pose.Ease(1.6*(1-sx*sx-sy*sy)));
                 color[j*W+i]=(alpha<<24)|(alpha/5<<16)|(alpha/7<<8)|alpha/6;
+            }
+            if(p.Puff>0){
+                double u=p.Puff;
+                for(int side=-1;side<=1;side+=2)for(int j=0;j<3;j++){
+                    double x=96+side*(24+j*5+u*(15+j*6)),y=121-j*2-Math.Sin(u*2.5)*(4+j*4);
+                    PlayArt.Dot(color,W,x*S,y*S,(4.8-j*.8)*(1-u)*S,unchecked((int)0xffffcb88));
+                }
             }
             if(p.Dash>.25 || p.Air>.37){
                 double dir=h>=0?-1:1;

@@ -24,6 +24,7 @@ namespace WangCai
         public bool Aim;
         public double AimX,AimY;
         public double Coiled,Wiggle,Air,Hug,Nuzzle,Dash,Dream,Open,Watch,EyeX,EyeY,Held,Sway,Landed;
+        public double Height,Bounce,Puff;
         public static double Sat(double v) {return Math.Min(1, Math.Max(0,v));}
         public static double Ease(double v) {v=Sat(v);return v*v*(3-2*v);}
         public static double Window(double t,double a,double b,double fade)
@@ -165,11 +166,12 @@ namespace WangCai
             chest=V.Lerp(chest,new V(0,14,16),cuddle);
             hip=V.Lerp(hip,new V(p.Sway,2,-9),p.Held);
             chest=V.Lerp(chest,new V(.45*p.Sway,30,6),p.Held);
-            chest.y-=p.Landed*8;hip.y-=p.Landed*7;
+            chest.y-=p.Landed*13;hip.y-=p.Landed*11;
             head=chest+new V(0,17-4*nap-4*bow+2*sit-6*p.Groom+1.1*p.Groom*S(t*1.6),12-5*sit+nap-6*bow);
             head+=new V(0,-6*p.Coiled+3*p.EyeY-3*p.Dash,-4*p.Coiled);
             head=V.Lerp(head,new V(0,29-4*p.Nuzzle,27+9*p.Nuzzle),cuddle);
             head=V.Lerp(head,new V(0,46,13),p.Held);
+            head.y-=p.Landed*5;
             double reach=Math.Max(p.Left,p.Right);
             head+=new V((p.Left-p.Right)*3,4*reach-2*p.Impact,-4*reach);
             pitch=.15+.075*bow-.12*nap+.04*S(t*.34)-.26*p.Groom+.08*p.Groom*S(t*1.6)+.055*m*S(2*u);
@@ -186,6 +188,7 @@ namespace WangCai
                 double phase=S(f),lift=Math.Max(0,S(f+.25));
                 double stride=m*phase*(10+10*r);
                 V b=new V(s*10,5.4+m*(lift*(8+6*r)+high*2), (fore?18:-18)+stride);
+                b.x+=s*6*p.Landed;
                 b=V.Lerp(b,new V(s*(fore?8:14),5.4,fore?13:1),sit);
                 b=V.Lerp(b,new V(s*(fore?10:11),5.4,fore?54:-27),bow);
                 b=V.Lerp(b,new V(s*(fore?18:22),5.4,fore?45:-42),nap);

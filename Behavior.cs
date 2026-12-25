@@ -19,7 +19,8 @@ namespace WangCai
         public bool Carrying {get{return State==Mood.Carry;}}
         public bool Holding {get;private set;}
         bool wasDown;
-        double holdTime,swing;
+        double holdTime,swing,releaseY,dropDistance,grabX,grabY;
+        const double FallTime=.32;
         public void HoldInput(bool down,bool hit){
             if(down && !wasDown && hit){Holding=true;holdTime=0;}
             if(!down){Holding=false;holdTime=0;}
@@ -29,20 +30,30 @@ namespace WangCai
             if(Holding){
                 holdTime+=dt;
                 if(holdTime<.35)return true;
-                if(!Carrying){Release();Enter(Mood.Carry);strike=0;speed=0;forcePlay=false;}
-                double ax=Clamp(cursor.X,arena.Left+58*scale,arena.Right-58*scale);
-                double ay=Clamp(cursor.Y+43*scale,arena.Top+53*scale,arena.Bottom-65*scale);
+                if(!Carrying){Release();Enter(Mood.Carry);strike=0;speed=0;forcePlay=false;grabX=X;grabY=Y;}
+                double ax=Clamp(cursor.X,arena.Left+66*scale,arena.Right-66*scale);
+                double ay=Clamp(cursor.Y+16*scale,arena.Top+94*scale,arena.Bottom-91*scale);
                 swing+=(Clamp((X-ax)/scale,-28,28)-swing)*(1-Math.Exp(-dt*9));
-                X=(float)ax;Y=(float)ay;idle=0;return true;
+                double lift=Pose.Ease(Age/.16);
+                X=(float)(grabX+(ax-grabX)*lift);Y=(float)(grabY+(ay-grabY)*lift);
+                idle=0;return true;
             }
-            if(Carrying){Enter(Mood.Land);speed=0;idle=quiet=0;nextPlay=5;burstLock=.6;}
+            if(Carrying){
+                releaseY=Y;dropDistance=Math.Max(0,Math.Min(52*scale,arena.Bottom-39*scale-releaseY))*p.Height;
+                Enter(Mood.Land);speed=0;idle=quiet=0;nextPlay=5;burstLock=.8;
+                initialHeight=p.Height;initialHeld=p.Held;
+            }
             if(State==Mood.Land){
                 swing*=Math.Exp(-dt*9);
+                double u=Pose.Sat(Age/FallTime);
+                Y=(float)(releaseY+dropDistance*u*u);
+                if(Age<.82)return true;
                 if(Age<1.45 && Hyp(cursor.X-X,cursor.Y-Y)<185*scale)return true;
                 Release();
             }
             return false;
         }
+        double initialHeight,initialHeld;
 
         // Draw without replacement. The four fields change separate visible stages.
         readonly Random rng=new Random();
@@ -188,9 +199,16 @@ namespace WangCai
             p.Air=State==Mood.Leap?Math.Sin(Math.PI*Pose.Sat(t/.38)):0;
             p.Hug=State==Mood.Nest && finish==0?Ball.Grip:0;
             p.Nuzzle=finish==0?p.Hug*Pose.Window(t,1,2.4,.6):0;
-            p.Held=Carrying?Pose.Ease(t/.18):State==Mood.Land?1-Pose.Ease(t/.18):0;
+            bool landing=State==Mood.Land;
+            double fall=Pose.Sat(t/FallTime);
+            p.Held=Carrying?Pose.Ease(t/.18):landing?initialHeld*(1-Pose.Ease((fall-.36)/.64)):0;
+            p.Height=Carrying?Pose.Ease(t/.23):landing?initialHeight*(1-fall*fall):0;
             p.Sway=p.Held*(swing*.46+2*Math.Sin(t*5));
-            p.Landed=State==Mood.Land?Pose.Window(t,.06,.4,.15):0;
+            double impact=t-FallTime;
+            p.Landed=landing?initialHeight*(Pose.Window(impact,-.025,.216,.093)+.22*Pose.Window(impact,.36,.52,.08)):0;
+            p.Bounce=landing?initialHeight*Pose.Window(impact,.12,.38,.13):0;
+            p.Puff=landing && impact>=0 && impact<.32 && initialHeight>.4?impact/.32:0;
+            if(p.Landed>.55)p.Blink=Math.Max(p.Blink,Pose.Ease((p.Landed-.55)/.4));
             if(State==Mood.Coil){
                 if(opening==1)p.Tilt=Pose.Window(t,0,.78,.28);
                 if(opening==2)p.Paw=.75*Pose.Window(t,0,.69,.27);

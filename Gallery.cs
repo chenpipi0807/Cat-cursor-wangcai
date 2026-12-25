@@ -73,9 +73,15 @@ namespace WangCai
             c=NewCat();Point grab=new Point((int)c.X,(int)c.Y);
             for(int i=0;i<18;i++){c.HoldInput(true,true);c.Update(dt,grab,screen,1);Assert(!c.Carrying,"lifted too early");}
             for(int i=0;i<36;i++){c.HoldInput(true,false);c.Update(dt,new Point(378+i*8,340),screen,1);}
-            Assert(c.Carrying && c.X==658 && c.Y==383,"carry");
-            c.HoldInput(false,false);for(int i=0;i<42;i++)c.Update(dt,new Point(658,340),screen,1);
-            Assert(c.State==Mood.Land && c.X==658,"drop");
+            Assert(c.Carrying && c.X==658 && c.Y==356,"carry");
+            c.HoldInput(false,false);double compression=0,bounce=0,fall=0;
+            for(int i=0;i<56;i++){
+                Pose p=c.Update(dt,new Point(658,340),screen,1);
+                if(i==9)fall=c.Y-356;
+                compression=Math.Max(compression,p.Landed);bounce=Math.Max(bounce,p.Bounce);
+            }
+            Assert(c.State==Mood.Land && c.X==658 && c.Y==408 && fall>5 && fall<20 && compression>.95 && bounce>.95,"fall, squat, bounce");
+            Console.WriteLine("Lift: 72 logical px; fall midpoint {0:F1}; squat {1:F2}; rebound {2:F2}",fall,compression,bounce);
             Console.WriteLine("144 distinct plans, 144 contact/finish checks, hold and release OK");
         }
 
@@ -155,10 +161,10 @@ namespace WangCai
                     Assert(n==6,"pointer frames");
                 }
                 var carry=FaceFront();int col=0;
-                for(int i=0;i<105;i++){
+                for(int i=0;i<134;i++){
                     carry.HoldInput(i<76,true);
                     Pose q=carry.Update(dt,new Point(760+(int)(65*Math.Sin(.1*i)),530),screen,1);
-                    if(col<6 && i==new[]{10,27,46,63,88,102}[col])Cell(g,3,col++,carry,q,false,1.4f);
+                    if(col<6 && i==new[]{10,48,90,100,110,132}[col])Cell(g,3,col++,carry,q,false,.98f);
                 }
             });
         }

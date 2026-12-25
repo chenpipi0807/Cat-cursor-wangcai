@@ -1,9 +1,11 @@
 """Bundle one self-contained dotnet publish directory; ad hoc development signature only."""
-import plistlib, shutil, stat, struct, subprocess, sys, tempfile, zipfile
+import os, plistlib, re, shutil, stat, struct, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 published = Path(sys.argv[1]).resolve()
 signer = sys.argv[2]
+version = os.environ.get('WANGCAI_VERSION', '2.3.0')
+if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version): raise ValueError('Bad version')
 arch = published.name
 cpu = {'osx-arm64': 0x100000c, 'osx-x64': 0x1000007}[arch]
 out = published.parent / ('WangCai-' + arch + '.zip')
@@ -22,20 +24,31 @@ with tempfile.TemporaryDirectory() as temp:
             shutil.copy2(item, folder/item.name)
     info = dict(CFBundleName='WangCai', CFBundleDisplayName='旺财', CFBundleExecutable='WangCai',
                 CFBundleIdentifier='local.wangcai.desktop.play',CFBundlePackageType='APPL',
-                CFBundleShortVersionString='2.2', CFBundleVersion='4', LSUIElement=True,
+                CFBundleShortVersionString=version, CFBundleVersion=version, LSUIElement=True,
                 NSHighResolutionCapable=True, LSMinimumSystemVersion='12.0')
     (app/'Contents'/'Info.plist').write_bytes(plistlib.dumps(info))
     exe = folder/'WangCai'
     before = exe.read_bytes()
     assert struct.unpack_from('<II',before) == (0xfeedfacf,cpu)
     assert len(before)>50_000_000 and b'WangCai.dll' in before and b'libcoreclr.dylib' in before
-    subprocess.run([signer,'sign','--timestamp-url','none',str(app)],check=True)
+    if signer=='codesign':
+        subprocess.run(['codesign','--force','--sign','-','--timestamp=none',str(app)],check=True)
+        subprocess.run(['codesign','--verify','--strict','--verbose=2',str(app)],check=True)
+    else:
+        subprocess.run([signer,'sign','--timestamp-url','none',str(app)],check=True)
     # An ad-hoc signature has no certificate or CMS. Inspect the structure and ensure
     # the complete bundled runtime survived signing. This is not Gatekeeper validation.
     after = exe.read_bytes()
-    assert after[1048576:len(before)] == before[1048576:]
-    report=subprocess.check_output([signer,'print-signature-info',str(exe)],text=True,encoding='utf8')
-    assert 'local.wangcai.desktop.play' in report and 'adhoc' in report.lower().replace('_','').replace('-',''), report[:1500]
+    # A native SDK build may already have an ad hoc signature at the end.
+    offset=32; payload_end=len(before)
+    for _ in range(struct.unpack_from('<I',before,16)[0]):
+        cmd,size=struct.unpack_from('<II',before,offset)
+        if cmd==29:payload_end=struct.unpack_from('<I',before,offset+8)[0]
+        offset+=size
+    assert payload_end>50_000_000 and after[1048576:payload_end] == before[1048576:payload_end]
+    if signer!='codesign':
+        report=subprocess.check_output([signer,'print-signature-info',str(exe)],text=True,encoding='utf8')
+        assert 'local.wangcai.desktop.play' in report and 'adhoc' in report.lower().replace('_','').replace('-',''), report[:1500]
     assert (app/'Contents'/'_CodeSignature'/'CodeResources').is_file()
     with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for item in sorted(app.rglob('*')):
