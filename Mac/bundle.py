@@ -4,7 +4,7 @@ from pathlib import Path
 
 published = Path(sys.argv[1]).resolve()
 signer = sys.argv[2]
-version = os.environ.get('WANGCAI_VERSION', '2.3.0')
+version = os.environ.get('WANGCAI_VERSION', '2.3.2')
 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version): raise ValueError('Bad version')
 arch = published.name
 cpu = {'osx-arm64': 0x100000c, 'osx-x64': 0x1000007}[arch]

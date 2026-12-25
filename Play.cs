@@ -61,7 +61,7 @@ namespace WangCai
     internal partial class Controller
     {
         public readonly Yarn Ball=new Yarn();
-        bool chasing,aimBall,resetToy=true,hit,autoPlay,forcePlay;
+        bool chasing,aimBall,resetToy=true,hit,autoPlay,forcePlay,nearbyPlay;
         double elapsed,playTime,quiet,cooldown,push,dribble,nextPlay,manualGrace;
         int strike,taps;
         public int Hits {get;private set;}
@@ -69,12 +69,24 @@ namespace WangCai
         public void Recall(){resetToy=true;}
         public void Fetch(){forcePlay=true;}
         public void FindCat(){ready=false;HoldInput(false,false);Release();speed=0;strike=0;taps=3;forcePlay=false;nextPlay=8;manualGrace=0;}
-        void StopPlay(){chasing=aimBall=autoPlay=false;push=playTime=0;}
+        void StopPlay(){chasing=aimBall=autoPlay=nearbyPlay=false;push=playTime=0;}
+        bool SafeToy(Point cursor,float scale){
+            double x=Ball.X-cursor.X,y=Ball.Y-cursor.Y;
+            double distance=Hyp(x,y)/scale;
+            if(distance<165 || distance>325)return false;
+            // Don't take a shortcut through the control the user is reading.
+            double dx=X-Ball.X,dy=Y-Ball.Y;
+            double u=Pose.Sat(-(x*dx+y*dy)/Math.Max(1,dx*dx+dy*dy));
+            return Hyp(x+u*dx,y+u*dy)>106*scale;
+        }
         double BallAngle(float scale){return Math.Atan2(Ball.X-X,(Ball.Y-Y-12*scale)/.34);}
         void StartStrike(int key,bool aim){strike=key;elapsed=0;aimBall=aim;hit=false;}
         void AdvanceGame(double dt,Point cursor,Rectangle screen,Rectangle[] displays,float scale,int pressed,bool moved) {
             Ball.Tick(dt,cursor,Holding||Carrying?cursor:last,screen,displays,scale,resetToy);
             bool local=Ball.Visible && screen.Contains((int)Ball.X,(int)Ball.Y);
+            if(nearbyPlay && Office && !SafeToy(cursor,scale)){
+                Release();nextPlay=8;strike=0;
+            }
             nextPlay=Math.Max(0,nextPlay-dt);manualGrace=Math.Max(0,manualGrace-dt);
             double d=Hyp(Ball.X-X,Ball.Y-Y-12*scale)/scale;
             if(Personality(dt,cursor,scale,pressed,moved,local,d))return;
@@ -87,7 +99,7 @@ namespace WangCai
             if(pressed!=0 && !committed) {
                 // A click in another application is just a paw gesture, never a remote lure.
                 StopPlay();
-                bool reach=local && d<87 && Hyp(cursor.X-Ball.X,cursor.Y-Ball.Y)<115*scale;
+                bool reach=!Office && local && d<87 && Hyp(cursor.X-Ball.X,cursor.Y-Ball.Y)<115*scale;
                 if(reach){chasing=true;taps=0;}
                 if(strike!=0 && elapsed<.115 && (strike&pressed)==0)pressed|=strike;
                 StartStrike(pressed,reach);quiet=0;
@@ -98,7 +110,8 @@ namespace WangCai
             if(!local)return;
             if(Ball.Flicked){quiet=1.75;nextPlay=0;}
             if(requested)manualGrace=1.3;
-            if(requested || (!chasing && strike==0 && nextPlay==0 && (taps==0 || quiet>56) && quiet>2.3 && idle>.4)){
+            if(requested || (!chasing && strike==0 && nextPlay==0 && (taps==0 || quiet>56) && quiet>(Office?5:2.3) && idle>.4 && (!Office || SafeToy(cursor,scale)))){
+                nearbyPlay=Office && !requested;
                 ChoosePlan();chasing=autoPlay=true;playTime=push=dribble=0;taps=0;strike=0;Enter(Mood.Stalk);return;
             }
             if(!chasing)return;

@@ -68,7 +68,7 @@ namespace WangCai
                 for(int i=0;i<480;i++)p=c.Update(.016,dest,monitors,1.25f);
                 double d=Math.Sqrt(Math.Pow(dest.X-c.X,2)+Math.Pow(dest.Y-c.Y,2));
                 Console.WriteLine("Cursor {0}, cat {1:F0}/{2:F0}, distance {3:F1}",dest,c.X,c.Y,d);
-                if(!c.IsResting || d<60 || d>150 || p.Sit<.5)throw new Exception("settling: sit="+p.Sit+" rest="+c.IsResting+" yaw="+p.Yaw);
+                if(!c.IsResting || d<125 || d>220 || p.Sit<.5)throw new Exception("settling: sit="+p.Sit+" rest="+c.IsResting+" yaw="+p.Yaw);
             }
             for(int j=0;j<300;j++)p=c.Update(.064,new Point(960,640),monitors,1.25f);
             if(p.Nap<.9)throw new Exception("sleep");
@@ -91,7 +91,7 @@ namespace WangCai
         static void TestPlay(Rectangle[] screens){
             Point anchor=new Point(1000,610);
             foreach(int key in new int[]{1,2,3}) {
-                var c=new Controller();double left=0,right=0;
+                var c=new Controller{Office=false};double left=0,right=0;
                 for(int i=0;i<84;i++)c.Update(.016,anchor,screens,1);
                 c.Ball.X=c.X-60;c.Ball.Y=c.Y+12;
                 for(int i=0;i<29;i++){
@@ -102,7 +102,7 @@ namespace WangCai
                 if((left>.9)!=((key&1)>0) || (right>.9)!=((key&2)>0) || c.Hits==0)throw new Exception("paw");
             }
             foreach(int mode in new int[]{0,1}) {
-                var c=new Controller{DemoPlan=0};c.Ball.Enabled=mode>0;
+                var c=new Controller{DemoPlan=0,Office=mode==0};c.Ball.Enabled=mode>0;
                 int steps=0,reverse=0;
                 for(int i=0;i<1800;i++) {
                     int y=i<500?350+i:i<1100?1350-i:i<1200?1030:300;
@@ -112,7 +112,7 @@ namespace WangCai
                     if(i>0 && forward<-.001)reverse++;
                     if(i>0 && forward>.001)steps++;
                     if(i==500 && c.Y>850)throw new Exception("first approach");
-                    if(i==1099 && c.Y>380)throw new Exception("turnaround");
+                    if(i==1099 && c.Y>425)throw new Exception("turnaround");
                 }
                 Console.WriteLine("Mode {0}: {1} forward, {2} backward, {3} auto hits, {4} pushes",mode,steps,reverse,c.Hits,c.Pushes);
                 if(reverse>0 || steps<100 || (mode==1 && (c.Hits==0 || c.Pushes<2)))throw new Exception("follow or dribble");

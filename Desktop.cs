@@ -24,7 +24,7 @@ namespace WangCai
         float zoom = 1f;
         bool paused, showBones, userHidden;
         double healthTimer;
-        bool clickPaws = true, rawMouse, liftEnabled = true, pressedHere;
+        bool clickPaws = true, rawMouse, ctrl, pressedHere, quickPress;
         float drawnScale;
         int pendingPresses, previousButtons;
         Pose pose;
@@ -58,7 +58,7 @@ namespace WangCai
             PetArt.Draw(g, pose, showBones);
         }
 
-        bool CanLift { get { return liftEnabled && !paused && !userHidden && Visible; } }
+        bool CanLift { get { return (!controller.Office || ctrl || pressedHere) && !paused && !userHidden && Visible; } }
 
         protected override bool HitClient(Point pixel)
         {
@@ -77,7 +77,7 @@ namespace WangCai
         void EndPress()
         {
             if (!pressedHere) return;
-            pressedHere = false;
+            pressedHere = quickPress = false;
             if (Capture) Capture = false;
         }
 
@@ -91,6 +91,8 @@ namespace WangCai
                     // claim a drag that began on a desktop icon or another app.
                     if (!testing && CanLift && HitClient(MousePoint(m)))
                     {
+                        quickPress = (m.WParam.ToInt64() & 8)!=0 || GetAsyncKeyState(0x11)<0;
+                        if(controller.Office && !quickPress)return;
                         pressedHere = true;
                         Capture = true;
                         if (clickPaws && !rawMouse) pendingPresses |= 1;
@@ -215,9 +217,10 @@ namespace WangCai
             if (monitors == null) RefreshMonitors();
             Point cursor = System.Windows.Forms.Cursor.Position;
             float scale = ScaleAt(pose == null ? cursor : CenterPixel());
+            ctrl=!testing && !paused && !userHidden && GetAsyncKeyState(0x11)<0;
             bool down = !testing && CanLift && GetAsyncKeyState(1) < 0;
             if (!down) EndPress(); // Recover if mouse-up went to another window.
-            controller.HoldInput(down, down && pressedHere);
+            controller.HoldInput(down && pressedHere, pressedHere, ctrl || quickPress);
             int pressed = TakePresses();
             if (!paused || pose == null) pose = controller.Update(dt, cursor, monitors, scale, pressed);
             sound.Tick(pose, pressed, controller.Purring, paused || !Visible);
@@ -258,7 +261,7 @@ namespace WangCai
                 if(testFrames==22)menu.Items["fetch"].PerformClick();
                 if (testFrames == 42)
                 {
-                    testPassed = testPresents == testFrames && tray.Visible
+                    testPassed = testPresents == testFrames && tray.Visible && !CanLift && CheckWindow()
                         && ballWindow.Under(this) && ballWindow.CheckWindow();
                     ToolStripMenuItem audio = (ToolStripMenuItem)menu.Items["sound"];
                     testPassed &= audio.Checked && !sound.Enabled;
@@ -276,22 +279,26 @@ namespace WangCai
                     testPassed &= !Visible && !ballWindow.Visible && !CanLift;
                     menu.Items["visibility"].PerformClick();
                     menu.Items["pause"].PerformClick();
-                    testPassed &= Visible && timer.Enabled && CanLift && ballWindow.CheckWindow() && ballWindow.Under(this);
+                    testPassed &= Visible && timer.Enabled && !CanLift && CheckWindow() && ballWindow.CheckWindow() && ballWindow.Under(this);
                     menu.Items["ball"].PerformClick();
                     testPassed &= !ballWindow.Visible && !controller.Ball.Enabled;
                     menu.Items["exit"].PerformClick();
                 }
                 return;
             }
-            int interval = controller.IsResting && !pressedHere ? 64 : 16;
+            int interval = controller.IsResting && !pressedHere && !ctrl ? 40 : 16;
             if (timer.Interval != interval) timer.Interval = interval;
         }
 
         // Probe the actual rendered pixels without moving the pointer or sending input.
         bool CheckLiftModes()
         {
-            ToolStripMenuItem lift = (ToolStripMenuItem)menu.Items["lift"];
-            if (!lift.Checked || !CanLift || Painted(Point.Empty) || HitClient(Point.Empty)) return false;
+            var home=(ToolStripMenuItem)menu.Items["home"];
+            var office=(ToolStripMenuItem)menu.Items["office"];
+            if (!office.Checked || home.Checked || CanLift || !CheckWindow() || Painted(Point.Empty) || HitClient(Point.Empty)) return false;
+            home.PerformClick();
+            if(!home.Checked || office.Checked || !CanLift)return false;
+            RenderFrame(0);
             Point body = Point.Empty, fringe = Point.Empty;
             int side = (int)Math.Ceiling(192 * drawnScale);
             for (int y = 0; y < side && (body.IsEmpty || fringe.IsEmpty); y += 2)
@@ -309,11 +316,13 @@ namespace WangCai
             }
             RefreshHitMode(body);
             if (!CheckWindow(true)) return false;
-            lift.PerformClick();
-            if (CanLift || lift.Checked || !CheckWindow()) return false;
-            lift.PerformClick();
+            office.PerformClick();
+            if (CanLift || home.Checked || !office.Checked || !CheckWindow()) return false;
+            ctrl=true;RefreshHitMode(body);
+            if(!CanLift || !CheckWindow(true))return false;
+            ctrl=false;
             RefreshHitMode(body);
-            return CanLift && lift.Checked && CheckWindow(true) && ballWindow.CheckWindow() && ballWindow.Under(this);
+            return !CanLift && controller.Office && CheckWindow() && ballWindow.CheckWindow() && ballWindow.Under(this);
         }
 
         internal static bool Smoke()
@@ -353,6 +362,17 @@ namespace WangCai
         void CreateTray()
         {
             menu = new ContextMenuStrip();
+            var home=new ToolStripMenuItem("居家模式 · 贴身玩耍"){Name="home",Checked=!controller.Office};
+            var office=new ToolStripMenuItem("办公模式 · 点击穿透"){Name="office",Checked=controller.Office};
+            EventHandler selectMode=delegate(object sender,EventArgs args){
+                EndPress();ctrl=false;controller.HoldInput(false,false);
+                controller.Office=office.Checked=sender==office;home.Checked=!controller.Office;
+                SyncPlayback();
+            };
+            home.Click+=selectMode;office.Click+=selectMode;
+            menu.Items.Add(home);menu.Items.Add(office);
+            menu.Items.Add(new ToolStripMenuItem("Ctrl + 左键拖动旺财"){Enabled=false});
+            menu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem size = new ToolStripMenuItem("缩放");
             foreach (float factor in new float[] { 0.75f, 1f, 1.5f })
             {
@@ -371,9 +391,6 @@ namespace WangCai
             ToolStripMenuItem paws = new ToolStripMenuItem("点击出爪") { Name = "paws", Checked = clickPaws };
             paws.Click += delegate { paws.Checked = clickPaws = !clickPaws; SyncPlayback(); };
             menu.Items.Add(paws);
-            ToolStripMenuItem lift = new ToolStripMenuItem("长按拎起") { Name = "lift", Checked = liftEnabled };
-            lift.Click += delegate { lift.Checked = liftEnabled = !liftEnabled; SyncPlayback(); };
-            menu.Items.Add(lift);
             ToolStripMenuItem audio = new ToolStripMenuItem("声音") { Name = "sound", Checked = true };
             audio.Click += delegate
             {

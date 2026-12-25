@@ -48,6 +48,30 @@ namespace WangCai
     {
         public float X,Y;
         public bool IsResting;
+        public bool Office=true;
+        bool yielding;
+        double sideX,sideY;
+        // Choose a short way out, never through the pointer. Keep the chosen
+        // side until clear so tiny mouse movements don't make the cat oscillate.
+        void MakeRoom(Point cursor,float scale,double l,double top,double right,double bottom,ref double tx,ref double ty){
+            double x=(X-cursor.X)/scale,y=(Y-cursor.Y)/scale,distance=Hyp(x,y);
+            if(!Office || QuickGrab || Holding || Carrying || State==Mood.Land || chasing || aimBall || State==Mood.Nest){yielding=false;return;}
+            if(distance>=119){yielding=false;return;}
+            if(!yielding && distance>=96)return;
+            if(!yielding || Hyp(Clamp(cursor.X+sideX*scale,l,right)-cursor.X,Clamp(cursor.Y+sideY*scale,top,bottom)-cursor.Y)<119*scale || x*sideX+y*sideY<0){
+                double best=double.MaxValue;
+                for(int i=0;i<24;i++){
+                    double a=i*Math.PI/12;
+                    double u=(Clamp(cursor.X+140*Math.Cos(a)*scale,l,right)-cursor.X)/scale;
+                    double v=(Clamp(cursor.Y+140*Math.Sin(a)*scale,top,bottom)-cursor.Y)/scale;
+                    double cost=Hyp(u-x,v-y)+12*Math.Abs(u)/140+Math.Max(0,128-Hyp(u,v))*5;
+                    if(cost<best){best=cost;sideX=u;sideY=v;}
+                }
+            }
+            yielding=true;
+            if(State==Mood.Watch || State==Mood.Sleep || State==Mood.Wake || State==Mood.Decide){Release();attentionLock=.7;}
+            tx=Clamp(cursor.X+sideX*scale,l,right);ty=Clamp(cursor.Y+sideY*scale,top,bottom);
+        }
         readonly Pose p=new Pose(), target=new Pose();
         Point last;
         bool ready,walking;
@@ -79,7 +103,7 @@ namespace WangCai
             // A one-sided leash: a nearby target can NEVER push the cat backwards.
             // Hysteresis lets slow drags alternate between attention and short trots.
             double facing=chasing?BallAngle(scale):(dist>4?Math.Atan2(dx,dy):p.Yaw);
-            double stop=chasing?(push>0?43:59)*Hyp(Math.Sin(facing),.34*Math.Cos(facing)):State==Mood.Zoom?36:66;
+            double stop=chasing?(push>0?43:59)*Hyp(Math.Sin(facing),.34*Math.Cos(facing)):Office?132:State==Mood.Zoom?36:66;
             if(State==Mood.Stalk)stop=152;
             if(dist>stop+(chasing?1:14))walking=true;
             if(dist<=stop+.6)walking=false;
@@ -89,7 +113,8 @@ namespace WangCai
                 double bend=(route==1?1:-1)*Math.Min(95,(dist-178)*.52)/dist;
                 tx=Clamp(tx+dy*bend,l,right);ty=Clamp(ty-dx*bend,top,bottom);
             }
-            if(Stationary){tx=X;ty=Y;}
+            if(Stationary || (QuickGrab && Hyp(cursor.X-X,cursor.Y-Y)<178*scale)){tx=X;ty=Y;}
+            MakeRoom(cursor,scale,l,top,right,bottom,ref tx,ref ty);
             double vx=tx-X,vy=ty-Y,d=Hyp(vx,vy)/scale;
             // Face along the reachable path first; looking through a screen edge can deadlock the turn gate.
             if(d>1 && (!chasing || d>17 || Math.Abs(Angle(Math.Atan2(vx,vy)-facing))>.85))facing=Math.Atan2(vx,vy);

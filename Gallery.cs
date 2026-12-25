@@ -14,7 +14,7 @@ namespace WangCai
         const double dt=1.0/60;
         static void Assert(bool ok,string message){if(!ok)throw new Exception(message);}
         static Controller NewCat(){
-            var c=new Controller{DemoPlan=0};for(int i=0;i<77;i++)c.Update(dt,rest,screen,1);
+            var c=new Controller{DemoPlan=0,Office=false};for(int i=0;i<77;i++)c.Update(dt,rest,screen,1);
             return c;
         }
         static Point Tease(Controller c,int i){
@@ -28,6 +28,7 @@ namespace WangCai
         }
         static Point Shake(int i){return new Point(760+(int)(125*Math.Sin(i*.37)),566);}
         internal static void Exercise(){
+            ExerciseOffice();
             var c=FaceFront();double x=c.X,y=c.Y;double min=1,max=-1;int seen=0;
             for(int i=0;i<56;i++){
                 Pose q=c.Update(dt,Tease(c,i),screen,1);
@@ -85,6 +86,50 @@ namespace WangCai
             Console.WriteLine("144 distinct plans, 144 contact/finish checks, hold and release OK");
         }
 
+        static void ExerciseOffice(){
+            var c=new Controller();c.Ball.Enabled=false;
+            Assert(c.Office,"office must be the default");
+            foreach(float scale in new float[]{.75f,1,1.5f,2.5f}){
+                foreach(Point point in new[]{rest,new Point(0,0),new Point(1679,999),new Point(1,995),new Point(1678,1)}){
+                    for(int i=0;i<190;i++)c.Update(dt,point,screen,scale);
+                    double d=Math.Sqrt(Math.Pow(c.X-point.X,2)+Math.Pow(c.Y-point.Y,2))/scale;
+                    Assert(d>105 && d<190,"workspace gap "+d);
+                    Point hit=new Point((int)c.X,(int)c.Y);
+                    Pose p=c.Update(dt,hit,screen,scale,1);
+                    int[] pixels=PetArt.CatPixels(p,false);int w=(int)Math.Sqrt(pixels.Length);
+                    Assert((pixels[(w/2)*w+w/2]>>24)==-1,"cursor cut a hole in the cat");
+                    for(int j=0;j<pixels.Length;j++){
+                        uint pixel=unchecked((uint)pixels[j]);uint a=pixel>>24;
+                        Assert((pixel&255)<=a && ((pixel>>8)&255)<=a && ((pixel>>16)&255)<=a,"invalid premultiplied pixel");
+                    }
+                    for(int i=0;i<90;i++)c.Update(dt,hit,screen,scale);
+                    Assert(Math.Sqrt(Math.Pow(c.X-hit.X,2)+Math.Pow(c.Y-hit.Y,2))>105*scale,"failed to step aside");
+                }
+            }
+            int[] toy=PlayArt.BallPixels(new Yarn());
+            Assert((toy[112*224+112]>>24)==-1,"cursor cut a hole in yarn");
+            foreach(bool office in new[]{true,false}){
+                var cat=new Controller{Office=office};cat.Ball.Enabled=false;
+                for(int i=0;i<80;i++)cat.Update(dt,rest,screen,1);
+                var hit=new Point((int)cat.X,(int)cat.Y);
+                cat.HoldInput(false,false,true);cat.Update(dt,hit,screen,1);
+                Assert(!cat.Holding && Math.Abs(cat.X-hit.X)<1,"Ctrl alone must not lift or repel");
+                cat.HoldInput(true,true,true);cat.Update(dt,hit,screen,1);
+                Assert(cat.Carrying,"Ctrl grab must start on first frame");
+                cat.HoldInput(true,false,false);cat.Update(dt,hit,screen,1);
+                Assert(cat.Carrying,"mouse owns grab until button up");
+                cat.HoldInput(false,false);cat.Update(dt,hit,screen,1);
+                Assert(cat.State==Mood.Land && cat.Office==office,"drop changed mode");
+                cat.HoldInput(true,false);cat.HoldInput(true,true,true);
+                Assert(!cat.Holding,"must not steal a drag that started outside");
+            }
+            var reading=new Controller();
+            for(int i=0;i<660;i++)reading.Update(dt,rest,screen,1);
+            Assert(reading.Hits==0 && Math.Abs(reading.X-rest.X)<165,"crossed screen while reading");
+            reading.Fetch();for(int i=0;i<345 && reading.Hits==0;i++)reading.Update(dt,rest,screen,1);
+            Assert(reading.Hits>0,"explicit play disabled");
+            Console.WriteLine("20 cursor approaches: full silhouettes, step-aside, Ctrl drag and drop in both modes OK");
+        }
         static void Cell(Graphics g,int row,int col,Controller c,Pose pose,bool ball,float zoom){
             var state=g.Save();int left=col*240,top=row*214+39;
             g.SetClip(new Rectangle(left,top,240,174));

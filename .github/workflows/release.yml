@@ -21,7 +21,7 @@ jobs:
       - id: version
         shell: bash
         run: |
-          version=2.3.0
+          version=2.3.2
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
             version=${GITHUB_REF_NAME#v}
@@ -110,6 +110,9 @@ jobs:
           for file in "${archives[@]}"; do unzip -tq "$file"; done
           sha256sum "${archives[@]}" > SHA256SUMS.txt
           cat > notes.md <<'NOTES'
+          ### 桌面交互
+          默认办公模式：普通点击穿透，旺财靠近指针时主动让路。托盘或菜单栏可切换为居家模式。两种模式都可以按住 Ctrl（Mac 为 Control）再用左键拖动旺财。取消了指针附近的局部透明遮罩。
+
           ### 选择适合你的版本
           - **Windows 10 / 11**：下载 `WangCai-Windows-x64.zip`，解压后运行程序。
           - **Mac（M 系列）**：下载 `WangCai-osx-arm64.zip`。

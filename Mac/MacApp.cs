@@ -67,11 +67,11 @@ internal static unsafe class MacApp
     static readonly Controller c = new();
     static readonly Stopwatch clock = new();
     static nint app, target, menu, statusItem, timer, colorSpace;
-    static nint yarnItem, fetchItem, findItem, clickItem, holdItem, soundItem, bonesItem, pauseItem, hideItem, small, medium, large, recallItem, quitItem;
+    static nint yarnItem, fetchItem, findItem, clickItem, homeItem, officeItem, soundItem, bonesItem, pauseItem, hideItem, small, medium, large, recallItem, quitItem;
     static Sprite cat, ball;
     static PetSound sound;
     static Pose pose;
-    static bool click = true, hold = true, bones, paused, hidden, wasDown;
+    static bool click = true, bones, paused, hidden, wasDown, wasCtrl;
     static float scale = 1;
     static double lastTime, nextDisplayCheck, mainHeight;
     static Point previousCursor;
@@ -132,8 +132,11 @@ internal static unsafe class MacApp
             return item;
         }
         void Separator() => Set(menu, Sel("addItem:"), Get(Class("NSMenuItem"), Sel("separatorItem")));
+        homeItem=Item("居家模式 · 贴身玩耍");officeItem=Item("办公模式 · 点击穿透");
+        Add(menu,Sel("addItemWithTitle:action:keyEquivalent:"),Text("Control + 左键拖动旺财"),0,Text(""));
+        Separator();
         yarnItem = Item("毛线球"); fetchItem = Item("去玩球"); recallItem = Item("召回毛线球");findItem=Item("找回旺财");
-        clickItem = Item("点击出爪"); holdItem = Item("长按拎起");
+        clickItem = Item("点击出爪");
         soundItem = Item("声音"); bonesItem = Item("显示骨骼");
         Separator();
         small = Item("缩放 75%"); medium = Item("缩放 100%"); large = Item("缩放 150%");
@@ -147,7 +150,7 @@ internal static unsafe class MacApp
     {
         static void Check(nint item, bool on) => Set(item, Sel("setState:"), on ? 1 : 0);
         Check(yarnItem, c.Ball.Enabled);
-        Check(clickItem, click); Check(holdItem, hold);
+        Check(clickItem, click); Check(homeItem,!c.Office); Check(officeItem,c.Office);
         Check(soundItem, sound.Enabled); Check(bonesItem, bones);
         Check(small, scale == .75f); Check(medium, scale == 1); Check(large, scale == 1.5f);
         Check(pauseItem, paused); Check(hideItem, hidden);
@@ -168,7 +171,7 @@ internal static unsafe class MacApp
             else if (item == findItem) { hidden=paused=false; c.FindCat(); cat.Hide(); }
             else if (item == recallItem) { c.Ball.Enabled = true; c.Recall(); }
             else if (item == clickItem) click = !click;
-            else if (item == holdItem) hold = !hold;
+            else if (item == homeItem || item==officeItem) {c.Office=item==officeItem;c.HoldInput(false,false);}
             else if (item == soundItem) sound.Enabled = !sound.Enabled;
             else if (item == bonesItem) bones = !bones;
             else if (item == pauseItem) paused = !paused;
@@ -176,7 +179,7 @@ internal static unsafe class MacApp
             else if (item == small) scale = .75f;
             else if (item == medium) scale = 1;
             else if (item == large) scale = 1.5f;
-            if (!hold || paused || hidden)
+            if (c.Office || paused || hidden)
             {
                 wasDown = false;
                 c.HoldInput(false, false);
@@ -235,18 +238,19 @@ internal static unsafe class MacApp
             Point mouse = new((int)Math.Floor(p.X), (int)Math.Floor(mainHeight - p.Y));
             int buttons = ReadButtons(out bool leftDown);
             int pressed = click ? buttons : 0;
-            bool down = hold && leftDown;
-            bool hit = hold && cat.HitCat(p);
+            bool ctrl=(Get(Class("NSEvent"),Sel("modifierFlags")) & (1<<18))!=0;
+            bool down=leftDown;
+            bool hit=(!c.Office || ctrl) && cat.HitCat(p);
             cat.SetInteractive(hit || (down && c.Holding));
-            if (!down && !wasDown && c.IsResting && pressed == 0 && mouse == previousCursor && now - lastTime < .058) return;
-            wasDown = down;
+            if (!down && !wasDown && !ctrl && !wasCtrl && c.IsResting && pressed == 0 && mouse == previousCursor && now - lastTime < .058) return;
+            wasDown = down;wasCtrl=ctrl;
             previousCursor = mouse;
-            c.HoldInput(down, hit);
+            c.HoldInput(down, hit,ctrl);
             pose = c.Update(Math.Min(now - lastTime, .08), mouse, screens, scale, pressed);
             sound.Tick(pose, pressed, c.Purring, false);
             lastTime = now;
             Draw();
-            cat.SetInteractive(hold && (cat.HitCat(p) || (down && c.Holding)));
+            cat.SetInteractive(((!c.Office || ctrl) && cat.HitCat(p)) || (down && c.Holding));
         }
         catch (Exception e) { Console.Error.WriteLine(e); Environment.Exit(1); }
         finally { Send(pool, Sel("drain")); }

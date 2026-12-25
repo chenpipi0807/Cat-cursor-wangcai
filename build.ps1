@@ -1,4 +1,4 @@
-param([switch]$Headless, [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='2.3.0')
+param([switch]$Headless, [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='2.3.2')
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {

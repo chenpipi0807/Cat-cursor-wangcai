@@ -21,8 +21,10 @@ namespace WangCai
         bool wasDown;
         double holdTime,swing,releaseY,dropDistance,grabX,grabY;
         const double FallTime=.32;
-        public void HoldInput(bool down,bool hit){
-            if(down && !wasDown && hit){Holding=true;holdTime=0;}
+        public bool QuickGrab {get;private set;}
+        public void HoldInput(bool down,bool hit,bool ctrl=false){
+            QuickGrab=ctrl;
+            if(down && !wasDown && hit && (ctrl || !Office)){Holding=true;holdTime=ctrl?.35:0;}
             if(!down){Holding=false;holdTime=0;}
             wasDown=down;
         }
@@ -102,6 +104,10 @@ namespace WangCai
                 if(Holding && !Carrying && pressed!=0){Release();StartStrike(pressed,false);}
                 return true;
             }
+            if(QuickGrab && Hyp(cursor.X-X,cursor.Y-Y)<178*scale){
+                if(chasing || State==Mood.Nest)Release();
+                quiet=0;return true;
+            }
             bool shake=Shake(dt,cursor,scale);
             // An actual flick beats even a pointer reversal. Lock until the first catch,
             // not for a fixed number of frames; re-flicking retargets the same ball.
@@ -140,13 +146,13 @@ namespace WangCai
                 return true;
             }
             if(State==Mood.Watch){
-                if(range>115 || Age>1.3 || Hyp(cursor.X-watchStart.X,cursor.Y-watchStart.Y)>65*scale || Ball.Flicked){
+                if(range>(Office?158:115) || Age>1.3 || Hyp(cursor.X-watchStart.X,cursor.Y-watchStart.Y)>65*scale || Ball.Flicked){
                     Enter(Mood.Free);attentionLock=.65;
                 }else return true;
             }
             if(State==Mood.Free && !chasing && strike==0){
                 if(idle>17.5){SleepHere(cursor,false);return true;}
-                if(moved && range<92 && speed<16 && attentionLock<=0 && !Ball.Flicked){
+                if(moved && range<(Office?143:92) && speed<16 && attentionLock<=0 && !Ball.Flicked){
                     Enter(Mood.Watch);watchStart=cursor;return true;
                 }
             }
