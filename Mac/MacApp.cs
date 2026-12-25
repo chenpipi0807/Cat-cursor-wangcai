@@ -67,10 +67,11 @@ internal static unsafe class MacApp
     static readonly Controller c = new();
     static readonly Stopwatch clock = new();
     static nint app, target, menu, statusItem, timer, colorSpace;
-    static nint yarnItem, fetchItem, findItem, clickItem, bonesItem, pauseItem, hideItem, small, medium, large, recallItem, quitItem;
+    static nint yarnItem, fetchItem, findItem, clickItem, holdItem, soundItem, bonesItem, pauseItem, hideItem, small, medium, large, recallItem, quitItem;
     static Sprite cat, ball;
+    static PetSound sound;
     static Pose pose;
-    static bool click = true, bones, paused, hidden;
+    static bool click = true, hold = true, bones, paused, hidden, wasDown;
     static float scale = 1;
     static double lastTime, nextDisplayCheck, mainHeight;
     static Point previousCursor;
@@ -93,12 +94,13 @@ internal static unsafe class MacApp
                 throw new InvalidOperationException("Cannot register menu callbacks.");
             objc_registerClassPair(cls);
             target = Required(Get(cls, Sel("new")));
+            sound = new PetSound { Enabled = true };
             BuildMenu();
             colorSpace = Required(CGColorSpaceCreateDeviceRGB());
             int level = CGWindowLevelForKey(9);
             cat = new Sprite(192, level + 1);
             ball = new Sprite(112, level);
-            ReadButtons();
+            ReadButtons(out _);
             clock.Start();
             timer = Required(Schedule(Class("NSTimer"), Sel("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
                 1.0 / 60, target, Sel("tick:"), 0, 1));
@@ -107,6 +109,7 @@ internal static unsafe class MacApp
         finally
         {
             Send(timer, Sel("invalidate"));
+            sound?.Dispose();
             cat?.Dispose(); ball?.Dispose();
             if (colorSpace != 0) CGColorSpaceRelease(colorSpace);
             if (statusItem != 0) Set(Get(Class("NSStatusBar"), Sel("systemStatusBar")), Sel("removeStatusItem:"), statusItem);
@@ -130,7 +133,8 @@ internal static unsafe class MacApp
         }
         void Separator() => Set(menu, Sel("addItem:"), Get(Class("NSMenuItem"), Sel("separatorItem")));
         yarnItem = Item("毛线球"); fetchItem = Item("去玩球"); recallItem = Item("召回毛线球");findItem=Item("找回旺财");
-        clickItem = Item("点击出爪"); bonesItem = Item("显示骨骼");
+        clickItem = Item("点击出爪"); holdItem = Item("长按拎起");
+        soundItem = Item("声音"); bonesItem = Item("显示骨骼");
         Separator();
         small = Item("缩放 75%"); medium = Item("缩放 100%"); large = Item("缩放 150%");
         Separator();
@@ -143,7 +147,8 @@ internal static unsafe class MacApp
     {
         static void Check(nint item, bool on) => Set(item, Sel("setState:"), on ? 1 : 0);
         Check(yarnItem, c.Ball.Enabled);
-        Check(clickItem, click); Check(bonesItem, bones);
+        Check(clickItem, click); Check(holdItem, hold);
+        Check(soundItem, sound.Enabled); Check(bonesItem, bones);
         Check(small, scale == .75f); Check(medium, scale == 1); Check(large, scale == 1.5f);
         Check(pauseItem, paused); Check(hideItem, hidden);
     }
@@ -163,14 +168,23 @@ internal static unsafe class MacApp
             else if (item == findItem) { hidden=paused=false; c.FindCat(); cat.Hide(); }
             else if (item == recallItem) { c.Ball.Enabled = true; c.Recall(); }
             else if (item == clickItem) click = !click;
+            else if (item == holdItem) hold = !hold;
+            else if (item == soundItem) sound.Enabled = !sound.Enabled;
             else if (item == bonesItem) bones = !bones;
             else if (item == pauseItem) paused = !paused;
             else if (item == hideItem) hidden = !hidden;
             else if (item == small) scale = .75f;
             else if (item == medium) scale = 1;
             else if (item == large) scale = 1.5f;
+            if (!hold || paused || hidden)
+            {
+                wasDown = false;
+                c.HoldInput(false, false);
+                cat.SetInteractive(false);
+            }
+            if ((paused || hidden) && pose != null) sound.Tick(pose, 0, c.Purring, true);
             UpdateChecks();
-            ReadButtons(); // don't replay clicks made in the menu
+            ReadButtons(out _); // don't replay clicks made in the menu
             lastTime = clock.Elapsed.TotalSeconds;
             Draw();
         }
@@ -179,11 +193,12 @@ internal static unsafe class MacApp
 
     static int held;
     static uint leftCount, rightCount;
-    static int ReadButtons()
+    static int ReadButtons(out bool leftDown)
     {
         // Read-only session counters catch a down/up pair between frames.
-        // No event tap, keyboard monitoring, or input interception.
+        // Only the live button mask can start or sustain a hold; a pulse cannot.
         int now = (int)Get(Class("NSEvent"), Sel("pressedMouseButtons")) & 3;
+        leftDown = (now & 1) != 0;
         uint left = CGEventSourceCounterForEventType(1, 1), right = CGEventSourceCounterForEventType(1, 3);
         int pulses = (left != leftCount ? 1 : 0) | (right != rightCount ? 2 : 0);
         int pressed = (now & ~held) | pulses;
@@ -218,12 +233,20 @@ internal static unsafe class MacApp
             if (screens.Length == 0) return;
             Pair p = Location(Class("NSEvent"), Sel("mouseLocation"));
             Point mouse = new((int)Math.Floor(p.X), (int)Math.Floor(mainHeight - p.Y));
-            int pressed = click ? ReadButtons() : 0;
-            if (c.IsResting && pressed == 0 && mouse == previousCursor && now - lastTime < .058) return;
+            int buttons = ReadButtons(out bool leftDown);
+            int pressed = click ? buttons : 0;
+            bool down = hold && leftDown;
+            bool hit = hold && cat.HitCat(p);
+            cat.SetInteractive(hit || (down && c.Holding));
+            if (!down && !wasDown && c.IsResting && pressed == 0 && mouse == previousCursor && now - lastTime < .058) return;
+            wasDown = down;
             previousCursor = mouse;
-            pose = c.Update(Math.Min(now - lastTime, .08), mouse, screens, scale, click ? pressed : 0);
+            c.HoldInput(down, hit);
+            pose = c.Update(Math.Min(now - lastTime, .08), mouse, screens, scale, pressed);
+            sound.Tick(pose, pressed, c.Purring, false);
             lastTime = now;
             Draw();
+            cat.SetInteractive(hold && (cat.HitCat(p) || (down && c.Holding)));
         }
         catch (Exception e) { Console.Error.WriteLine(e); Environment.Exit(1); }
         finally { Send(pool, Sel("drain")); }
@@ -241,7 +264,8 @@ internal static unsafe class MacApp
     {
         readonly nint panel, view;
         readonly int side;
-        bool visible;
+        Rect frame;
+        bool visible, interactive;
 
         public Sprite(int points, int level)
         {
@@ -251,6 +275,7 @@ internal static unsafe class MacApp
                 r, 1 << 7, 2, 0)); // borderless + nonactivating, buffered
             Flag(panel, Sel("setReleasedWhenClosed:"), 0);
             Flag(panel, Sel("setHidesOnDeactivate:"), 0);
+            Flag(panel, Sel("setMovable:"), 0); // Controller owns all dragging.
             Flag(panel, Sel("setIgnoresMouseEvents:"), 1);
             Flag(panel, Sel("setOpaque:"), 0);
             Flag(panel, Sel("setHasShadow:"), 0);
@@ -265,6 +290,22 @@ internal static unsafe class MacApp
             Release(view); // panel owns its content view
         }
 
+        public bool HitCat(Pair p)
+        {
+            // AppKit uses a bottom-left origin, but the rendered bitmap is top-down.
+            if (!visible) return false;
+            double x = (p.X - frame.X) * side / frame.W;
+            double y = (frame.Y + frame.H - p.Y) * side / frame.H;
+            return x >= 0 && x < side && y >= 0 && y < side && PetArt.Hit(x, y);
+        }
+
+        public void SetInteractive(bool enabled)
+        {
+            if (interactive == enabled) return;
+            Flag(panel, Sel("setIgnoresMouseEvents:"), enabled ? (byte)0 : (byte)1);
+            interactive = enabled;
+        }
+
         public void Show(int[] pixels, double x, double y)
         {
             int n = side * 2;
@@ -272,6 +313,7 @@ internal static unsafe class MacApp
             double size = side * scale;
             Rect r = new(Math.Round(x - size / 2), Math.Round(mainHeight - y - size / 2), size, size);
             Frame(panel, Sel("setFrame:display:"), r, 0);
+            frame = r;
             nint data = 0, provider = 0, cg = 0, image = 0;
             try
             {
@@ -297,6 +339,7 @@ internal static unsafe class MacApp
         public void Hide()
         {
             if (!visible) return;
+            SetInteractive(false);
             Set(panel, Sel("orderOut:"), 0);
             visible = false;
         }

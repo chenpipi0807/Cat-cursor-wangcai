@@ -23,7 +23,7 @@ namespace WangCai
         public double Left,Right,Lift,Impact;
         public bool Aim;
         public double AimX,AimY;
-        public double Coiled,Wiggle,Air,Hug,Kick,Dash,Dream,Open,Watch,EyeX,EyeY;
+        public double Coiled,Wiggle,Air,Hug,Nuzzle,Dash,Dream,Open,Watch,EyeX,EyeY,Held,Sway,Landed;
         public static double Sat(double v) {return Math.Min(1, Math.Max(0,v));}
         public static double Ease(double v) {v=Sat(v);return v*v*(3-2*v);}
         public static double Window(double t,double a,double b,double fade)
@@ -84,6 +84,11 @@ namespace WangCai
             if(dist<=stop+.6)walking=false;
             double approach=walking && !Stationary?Math.Max(0,1-stop/Math.Max(.01,dist)):0;
             double tx=Clamp(X+dx*approach,l,right),ty=Clamp(Y+dy*approach,top,bottom);
+            if(State==Mood.Stalk && route!=0 && dist>178){
+                double bend=(route==1?1:-1)*Math.Min(95,(dist-178)*.52)/dist;
+                tx=Clamp(tx+dy*bend,l,right);ty=Clamp(ty-dx*bend,top,bottom);
+            }
+            if(Stationary){tx=X;ty=Y;}
             double vx=tx-X,vy=ty-Y,d=Hyp(vx,vy)/scale;
             // Face along the reachable path first; looking through a screen edge can deadlock the turn gate.
             if(d>1 && (!chasing || d>17 || Math.Abs(Angle(Math.Atan2(vx,vy)-facing))>.85))facing=Math.Atan2(vx,vy);
@@ -92,7 +97,7 @@ namespace WangCai
             double near=facing>=0?1:-1;
             double relax=near*(.58+1.68*p.Bow+.39*p.Nap+.12*Math.Sin(p.Time*.67));
             double aim=facing+Angle(relax-facing)*turn;
-            if(Stationary)aim=State==Mood.Coil?facing:State==Mood.Wrestle?side*1.21:heldYaw;
+            if(Stationary)aim=State==Mood.Coil?facing:State==Mood.Nest?side*1.36:Carrying?0:heldYaw;
             double swivel=State==Mood.Zoom?29:14;
             p.Yaw+=Clamp(Angle(aim-p.Yaw)*(1-Math.Exp(-dt*(State==Mood.Zoom?37:19))),-dt*swivel,dt*swivel);
             double alignment=(vx*Math.Sin(p.Yaw)+vy*Math.Cos(p.Yaw))/Math.Max(.0001,d*scale);
@@ -120,6 +125,8 @@ namespace WangCai
             if(State==Mood.Sleep)target.Nap=Pose.Ease(Age/.75);
             if(State==Mood.Wake){target.Nap=1-Pose.Ease((Age-.65)/.65);target.Bow=Pose.Window(Age,.85,2.65,.57);target.Purr=Pose.Window(Age,1.15,2.12,.33);}
             if(State==Mood.Decide)target.Tilt=.62;
+            if(State==Mood.Nest && finish==1){target.Sit=Pose.Ease(Age/.45);target.Groom=Pose.Window(Age,.7,2.65,.42);}
+            if(State==Mood.Nest && finish==2){target.Bow=Pose.Window(Age,.55,2.54,.64);target.Purr=Pose.Window(Age,1.25,2.05,.3);}
             double k=1-Math.Exp(-dt*(idle>0?13:21));
             p.Sit+=k*(target.Sit-p.Sit);p.Nap+=k*(target.Nap-p.Nap);p.Bow+=k*(target.Bow-p.Bow);
             p.Paw+=k*(target.Paw-p.Paw);p.Tilt+=k*(target.Tilt-p.Tilt);p.Purr+=k*(target.Purr-p.Purr);
@@ -153,20 +160,25 @@ namespace WangCai
             chest=new V(-lean,26+bounce+breath+10*sit-12*bow-13*nap,15-10*sit-3*r*m*S(u));
             hip+=new V(p.Wiggle*7,-5*p.Coiled+16*p.Air, -4*p.Coiled-6*p.Air);
             chest+=new V(0,-11*p.Coiled+17*p.Air,4*p.Air);
-            hip=V.Lerp(hip,new V(0,13,-22+4*p.Kick),p.Hug);
-            chest=V.Lerp(chest,new V(0,20,14),p.Hug);
+            double cuddle=p.Hug*(1-sit)*(1-bow);
+            hip=V.Lerp(hip,new V(0,14,-19),cuddle);
+            chest=V.Lerp(chest,new V(0,14,16),cuddle);
+            hip=V.Lerp(hip,new V(p.Sway,2,-9),p.Held);
+            chest=V.Lerp(chest,new V(.45*p.Sway,30,6),p.Held);
+            chest.y-=p.Landed*8;hip.y-=p.Landed*7;
             head=chest+new V(0,17-4*nap-4*bow+2*sit-6*p.Groom+1.1*p.Groom*S(t*1.6),12-5*sit+nap-6*bow);
             head+=new V(0,-6*p.Coiled+3*p.EyeY-3*p.Dash,-4*p.Coiled);
-            head=V.Lerp(head,new V(0,31+2*p.Kick,32),p.Hug);
+            head=V.Lerp(head,new V(0,29-4*p.Nuzzle,27+9*p.Nuzzle),cuddle);
+            head=V.Lerp(head,new V(0,46,13),p.Held);
             double reach=Math.Max(p.Left,p.Right);
             head+=new V((p.Left-p.Right)*3,4*reach-2*p.Impact,-4*reach);
             pitch=.15+.075*bow-.12*nap+.04*S(t*.34)-.26*p.Groom+.08*p.Groom*S(t*1.6)+.055*m*S(2*u);
             roll=.23*p.Tilt+.08*p.Paw+.21*p.Groom+.17*nap+.026*S(t*.45)+.18*(p.Left-p.Right);
             turn=p.Look*.77-.24*p.Groom+.08*S(.21*t)*(1-m);
             pitch+=.28*p.EyeY-.14*p.Coiled+.06*p.Air;
-            roll+=.38*p.Hug;
+            roll+=.23*p.Nuzzle-.012*p.Sway;
             turn+=p.Watch*p.EyeX*.15;
-            blink=Math.Max(nap*(1-p.Open),Math.Max(p.Blink,.72*p.Groom));
+            blink=Math.Max(.94*p.Nuzzle,Math.Max(nap*(1-p.Open),Math.Max(p.Blink,.72*p.Groom)));
             for(int i=0;i<4;i++) {
                 int s=(i%2==0)?-1:1;bool fore=i<2;
                 V a=(fore?chest:hip)+new V(s*9.3,1,fore?1:-1);
@@ -179,14 +191,9 @@ namespace WangCai
                 b=V.Lerp(b,new V(s*(fore?18:22),5.4,fore?45:-42),nap);
                 b=V.Lerp(b,new V(s*10,5.4,fore?27:-22),p.Coiled);
                 b=V.Lerp(b,new V(s*11,16+5*p.Air,fore?49:-44),p.Air);
-                // Roll onto the near flank. The lower hind mittens extend below the
-                // belly silhouette and curl back between kicks rather than hiding in it.
-                int nearSide=p.Yaw>0?-1:1;
-                bool nearLeg=s==nearSide;
-                double kick=p.Kick;
-                V clasp=fore?new V(s*13,nearLeg?-5:4,nearLeg?21:11)
-                            :new V(s*12,nearLeg?-9:0,-26+kick*23+(nearLeg?0:4));
-                b=V.Lerp(b,clasp,p.Hug);
+                V clasp=fore?new V(s*14,7,48+3*p.Nuzzle):new V(s*12,6,-12);
+                b=V.Lerp(b,clasp,cuddle);
+                b=V.Lerp(b,fore?new V(s*11+.6*p.Sway,16,19):new V(s*10+1.4*p.Sway,-15,-6),p.Held);
                 if(i==0){b=V.Lerp(b,new V(-13,25+4*S(2.1*t),46),p.Paw);b=V.Lerp(b,new V(-7,37+2*S(t*1.6),37),p.Groom);}
                 if(fore && reach>0) {
                     V goal=new V(s*(p.Aim?10:19),p.Aim?12:17,52);
@@ -201,9 +208,8 @@ namespace WangCai
                 }
                 root[i]=a;pad[i]=b;
                 joint[i]=Bend(a,b,new V(s*.18,0,fore?-1:1),fore?12.4:13.6);
-                joint[i]=V.Lerp(joint[i],(a+b)*.5,Math.Max(Math.Max(nap,p.Hug),fore?bow:0));
-                joint[i].y=Math.Max(7-14*p.Hug,joint[i].y);
-                if(!fore)joint[i]+=new V(0,-6*p.Hug,7*p.Hug);
+                joint[i]=V.Lerp(joint[i],(a+b)*.5,Math.Max(Math.Max(nap,cuddle),fore?bow:0));
+                joint[i].y=Math.Max(7-21*p.Held,joint[i].y);
             }
             // Cubic tail, its tip follows the root with a small phase delay.
             V start=hip+new V(0,1,-8);
@@ -218,6 +224,7 @@ namespace WangCai
             c2.x+=p.Wiggle*8;end.x+=p.Wiggle*9;
             end=V.Lerp(end,new V(4,26,-72),p.Air);
             c1=V.Lerp(c1,new V(-21,2,-29),sit);c2=V.Lerp(c2,new V(-44,4,1),sit);end=V.Lerp(end,new V(-24+6*wave,6+3*curl,19),sit);
+            c1=V.Lerp(c1,new V(8+p.Sway,-15,-20),p.Held);c2=V.Lerp(c2,new V(29+p.Sway,-34,-14),p.Held);end=V.Lerp(end,new V(37+8*wave+p.Sway,-20,0),p.Held);
             for(int i=0;i<tail.Length;i++){double a=i/(tail.Length-1.0),b=1-a;tail[i]=start*(b*b*b)+c1*(3*b*b*a)+c2*(3*b*a*a)+end*(a*a*a);}
         }
     }

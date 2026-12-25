@@ -14,7 +14,7 @@ namespace WangCai
         const double dt=1.0/60;
         static void Assert(bool ok,string message){if(!ok)throw new Exception(message);}
         static Controller NewCat(){
-            var c=new Controller();for(int i=0;i<77;i++)c.Update(dt,rest,screen,1);
+            var c=new Controller{DemoPlan=0};for(int i=0;i<77;i++)c.Update(dt,rest,screen,1);
             return c;
         }
         static Point Tease(Controller c,int i){
@@ -44,21 +44,39 @@ namespace WangCai
             Assert(c.Ball.Flicked && c.State==Mood.Chase,"flick must immediately attract cat");
             for(int i=0;i<160 && c.Hits==0;i++){
                 c.Update(dt,new Point(430-i,220+i),screen,1);
-                Assert(c.State==Mood.Chase || c.State==Mood.Wrestle,"mouse stole ball focus");
+                Assert(c.State==Mood.Chase || c.State==Mood.Nest,"mouse stole ball focus");
             }
             Assert(c.Hits>0,"flick missed");
-            c=NewCat();c.Fetch();int wiggles=0,kicks=0;bool wig=false,kick=false,land=false,nap=false,open=false,stretch=false,decide=false,tail=false;
+            c=NewCat();c.Fetch();int wiggles=0;bool wig=false,nuzzle=false,land=false,nap=false,open=false,stretch=false,decide=false,tail=false;
             double arc=0;
             for(int i=0;i<1550;i++){
                 Pose p=c.Update(dt,rest,screen,1);
                 if(p.Wiggle>.6 && !wig)wiggles++;wig=p.Wiggle>.6;
-                if(p.Kick>.7 && !kick)kicks++;kick=p.Kick>.7;
+                if(p.Nuzzle>.7){nuzzle=true;Assert(Math.Abs(c.X-c.Ball.X)>49,"toy under torso");}
                 arc=Math.Max(arc,p.Air);land|=c.State==Mood.Chase;
                 if(c.State==Mood.Sleep && p.Nap>.9){nap=true;tail|=Math.Abs(p.Dream)>.5;Assert(Math.Abs(c.Ball.X-c.X)<85,"nap far from toy");}
                 open|=p.Open>.2 && p.Open<.8 && p.Nap>.8;stretch|=c.State==Mood.Wake && p.Bow>.85;decide|=c.State==Mood.Decide;
             }
-            Console.WriteLine("Watch + zoom + flick OK; wiggles={0} leap={1:F2} kicks={2} sleep={3} twitch={4} eyes={5} stretch={6} decide={7}",wiggles,arc,kicks,nap,tail,open,stretch,decide);
-            Assert(wiggles==2 && arc>.95 && land && kicks==6 && nap && tail && open && stretch && decide,"personality cycle");
+            Console.WriteLine("Watch + zoom + flick OK; wiggles={0} leap={1:F2} nuzzle={2} sleep={3} twitch={4} eyes={5} stretch={6} decide={7}",wiggles,arc,nuzzle,nap,tail,open,stretch,decide);
+            Assert(wiggles==2 && arc>.95 && land && nuzzle && nap && tail && open && stretch && decide,"personality cycle");
+            c=new Controller();var used=new System.Collections.Generic.HashSet<int>();
+            for(int i=0;i<144;i++)Assert(used.Add(c.ChoosePlan()),"repeated plan");
+            for(int i=0;i<144;i++){
+                c=NewCat();c.DemoPlan=i;c.Fetch();bool nest=false;
+                for(int n=0;n<670;n++){
+                    Pose q=c.Update(dt,rest,screen,1);if(c.State==Mood.Nest && c.Age>1.4){
+                        nest=(i<48?q.Hug>.8:i<96?q.Groom>.8:q.Bow>.8);break;
+                    }
+                }
+                Assert(nest && c.Hits>0,"plan "+i+" failed "+c.State);
+            }
+            c=NewCat();Point grab=new Point((int)c.X,(int)c.Y);
+            for(int i=0;i<18;i++){c.HoldInput(true,true);c.Update(dt,grab,screen,1);Assert(!c.Carrying,"lifted too early");}
+            for(int i=0;i<36;i++){c.HoldInput(true,false);c.Update(dt,new Point(378+i*8,340),screen,1);}
+            Assert(c.Carrying && c.X==658 && c.Y==383,"carry");
+            c.HoldInput(false,false);for(int i=0;i<42;i++)c.Update(dt,new Point(658,340),screen,1);
+            Assert(c.State==Mood.Land && c.X==658,"drop");
+            Console.WriteLine("144 distinct plans, 144 contact/finish checks, hold and release OK");
         }
 
         static void Cell(Graphics g,int row,int col,Controller c,Pose pose,bool ball,float zoom){
@@ -87,19 +105,46 @@ namespace WangCai
         }
         internal static void Capture(){
             Directory.CreateDirectory("docs");
-            Sheet("play-sequence.png",new[]{"盯紧 · 扭屁股|Stalk & wiggle","起跳 · 落地|Pounce","抱球 · 连蹬|Bunny kicks","睡觉 · 梦中甩尾|Catnap","睁眼 · 伸懒腰|Wake & stretch"},delegate(Graphics g){
-                Mood[] beats={Mood.Coil,Mood.Leap,Mood.Wrestle,Mood.Sleep,Mood.Wake};
-                double[,] marks={{.05,.34,.56,.78,1,1.2},{.025,.1,.17,.235,.31,.36},{.4,.51,.63,.78,.91,1.04},{1,1.75,1.94,2.14,2.26,2.5},{.01,.37,.8,1.35,1.85,2.57}};
+            using(var b=new Bitmap(1440,398))using(var g=Graphics.FromImage(b)){
+                g.Clear(Color.FromArgb(203,222,218));
+                for(int i=0;i<16;i++){
+                    g.ResetTransform();g.TranslateTransform(90+i%8*180,119+i/8*199);g.ScaleTransform(1.27f,1.27f);g.TranslateTransform(-96,-96);
+                    PetArt.Draw(g,new Pose{Yaw=i*Math.PI/8,Time=.15},false);
+                }
+                b.Save("docs/turn.png",ImageFormat.Png);
+            }
+            using(var b=new Bitmap(1100,340))using(var g=Graphics.FromImage(b)){
+                g.Clear(Color.FromArgb(196,217,213));
+                for(int i=0;i<4;i++){
+                    g.ResetTransform();g.TranslateTransform(131+275*i,i==0?166:206);
+                    float zoom=i==0?3.35f:2.28f;
+                    g.ScaleTransform(zoom,zoom);g.TranslateTransform(-96,-96);
+                    if(i==0)PetArt.Crown(g);else PetArt.Draw(g,new Pose{Yaw=i==1?0:i==2?.84:Math.PI,Time=.38},false);
+                }
+                b.Save("docs/crown.png",ImageFormat.Png);
+            }
+            using(var b=new Bitmap(1320,540))using(var g=Graphics.FromImage(b)){
+                g.Clear(Color.FromArgb(241,241,239));using(var dark=new SolidBrush(Color.FromArgb(27,28,33)))g.FillRectangle(dark,0,270,1320,270);
+                for(int i=0;i<10;i++){
+                    double[] angles={0,1.06,Math.PI,-1.57,1.57};
+                    var p=new Pose{Yaw=angles[i%5],Time=1.1};
+                    g.ResetTransform();g.TranslateTransform(132+i%5*264,157+i/5*270);g.ScaleTransform(1.88f,1.88f);g.TranslateTransform(-96,-96);PetArt.Draw(g,p,false);
+                }
+                b.Save("docs/coat.png",ImageFormat.Png);
+            }
+            Sheet("play-sequence.png",new[]{"盯紧 · 扭屁股|Stalk & wiggle","起跳 · 落地|Pounce","拢球 · 蹭一蹭|Paws & nuzzle","睡觉 · 梦中甩尾|Catnap","睁眼 · 伸懒腰|Wake & stretch"},delegate(Graphics g){
+                Mood[] beats={Mood.Coil,Mood.Leap,Mood.Nest,Mood.Sleep,Mood.Wake};
+                double[,] marks={{.05,.34,.56,.78,1,1.2},{.025,.1,.17,.235,.31,.36},{.37,.56,.8,1.3,1.7,2.47},{1,1.75,1.94,2.14,2.26,2.5},{.01,.37,.8,1.35,1.85,2.57}};
                 var c=NewCat();c.Fetch();int row=0,col=0;
                 for(int i=0;i<1800 && row<5;i++){
                     Pose q=c.Update(dt,rest,screen,1);
                     if(c.State!=beats[row] || c.Age<marks[row,col])continue;
-                    Cell(g,row,col,c,q,row>=2 || (row==1 && col>=3),row==1?1.18f:row>=3?1.22f:1.42f);
+                    Cell(g,row,col,c,q,row>=2 || (row==1 && col>=3),row==1?1.18f:row>=2?1.22f:1.42f);
                     if(++col==6){col=0;row++;}
                 }
                 Assert(row==5,"missing gallery row "+row);
             });
-            Sheet("pointer-sequence.png",new[]{"假装没看见|Eyes first, head second","突然冲刺|Zoomies","抬爪 · 拍击|Left, right & both paws"},delegate(Graphics g){
+            Sheet("pointer-sequence.png",new[]{"假装没看见|Eyes first, head second","突然冲刺|Zoomies","抬爪 · 拍击|Left, right & both paws","拎起 · 轻轻放下|Lift & land"},delegate(Graphics g){
                 for(int row=0;row<3;row++){
                     var c=row==1?NewCat():FaceFront();int n=0;
                     Point front=new Point((int)c.X,(int)c.Y+77);
@@ -108,6 +153,12 @@ namespace WangCai
                         if((row==0 && i==7+n*11) || (row==1 && c.State==Mood.Zoom && c.Age>.075+.135*n) || (row==2 && i==n/2*40+5+n%2*7))Cell(g,row,n++,c,q,false,row==1?1.25f:1.44f);
                     }
                     Assert(n==6,"pointer frames");
+                }
+                var carry=FaceFront();int col=0;
+                for(int i=0;i<105;i++){
+                    carry.HoldInput(i<76,true);
+                    Pose q=carry.Update(dt,new Point(760+(int)(65*Math.Sin(.1*i)),530),screen,1);
+                    if(col<6 && i==new[]{10,27,46,63,88,102}[col])Cell(g,3,col++,carry,q,false,1.4f);
                 }
             });
         }

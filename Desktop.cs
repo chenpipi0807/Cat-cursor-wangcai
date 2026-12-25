@@ -12,6 +12,7 @@ namespace WangCai
     internal sealed class PetForm : SpriteWindow
     {
         readonly Controller controller = new Controller();
+        readonly PetSound sound = new PetSound();
         readonly BallWindow ballWindow;
         readonly Timer timer = new Timer();
         readonly Stopwatch clock = new Stopwatch();
@@ -23,7 +24,8 @@ namespace WangCai
         float zoom = 1f;
         bool paused, showBones, userHidden;
         double healthTimer;
-        bool clickPaws = true, rawMouse;
+        bool clickPaws = true, rawMouse, liftEnabled = true, pressedHere;
+        float drawnScale;
         int pendingPresses, previousButtons;
         Pose pose;
         NotifyIcon tray;
@@ -43,8 +45,9 @@ namespace WangCai
         PetForm(bool smoke) : base("旺财", 192)
         {
             testing = smoke;
+            sound.Enabled = !testing;
             // Owned windows always float over the owner. Use independent layers so
-            // the opaque cat can hide the yarn, while both still pass clicks through.
+            // the opaque cat can hide the yarn. The yarn never receives clicks.
             ballWindow = new BallWindow(controller.Ball);
             timer.Interval = 16;
             timer.Tick += TickFrame;
@@ -55,10 +58,52 @@ namespace WangCai
             PetArt.Draw(g, pose, showBones);
         }
 
+        bool CanLift { get { return liftEnabled && !paused && !userHidden && Visible; } }
+
+        protected override bool HitClient(Point pixel)
+        {
+            // Test the last presented image, not the next monitor's DPI/zoom.
+            return drawnScale > 0 && PetArt.Hit((pixel.X + .5) / drawnScale, (pixel.Y + .5) / drawnScale);
+        }
+
+        void RefreshHitMode(Point pixel)
+        {
+            // Layered windows already pass zero-alpha pixels through natively. Stay
+            // ready for fast clicks, but pass painted shadows/effects through even
+            // to other processes, where HTTRANSPARENT alone may not be enough.
+            SetInteractive(CanLift && drawnScale > 0 && (pressedHere || !Painted(pixel) || HitClient(pixel)));
+        }
+
+        void EndPress()
+        {
+            if (!pressedHere) return;
+            pressedHere = false;
+            if (Capture) Capture = false;
+        }
+
         protected override void WndProc(ref Message m)
         {
             switch (m.Msg)
             {
+                case 0x201: // WM_LBUTTONDOWN
+                case 0x203: // WM_LBUTTONDBLCLK
+                    // Only a down delivered to this window can start a hold. Never
+                    // claim a drag that began on a desktop icon or another app.
+                    if (!testing && CanLift && HitClient(MousePoint(m)))
+                    {
+                        pressedHere = true;
+                        Capture = true;
+                        if (clickPaws && !rawMouse) pendingPresses |= 1;
+                        if (timer.Interval != 16) timer.Interval = 16;
+                    }
+                    return; // Skip WinForms' click-to-focus processing.
+                case 0x202: // WM_LBUTTONUP
+                    EndPress();
+                    return;
+                case 0x1F:  // WM_CANCELMODE
+                case 0x215: // WM_CAPTURECHANGED
+                    EndPress();
+                    break;
                 case 0xFF: // WM_INPUT: leave normal handling and cleanup to DefWindowProc.
                     if (rawMouse) ReadMouse(m.LParam);
                     break;
@@ -86,6 +131,7 @@ namespace WangCai
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
+            EndPress();
             SetMouseInput(false);
             base.OnHandleDestroyed(e);
         }
@@ -130,7 +176,7 @@ namespace WangCai
             if (!rawMouse)
             {
                 int buttons = MouseButtonsDown();
-                pendingPresses = buttons & ~previousButtons;
+                pendingPresses |= buttons & ~previousButtons;
                 previousButtons = buttons;
             }
             int result = pendingPresses;
@@ -169,7 +215,12 @@ namespace WangCai
             if (monitors == null) RefreshMonitors();
             Point cursor = System.Windows.Forms.Cursor.Position;
             float scale = ScaleAt(pose == null ? cursor : CenterPixel());
-            if (!paused || pose == null) pose = controller.Update(dt, cursor, monitors, scale, TakePresses());
+            bool down = !testing && CanLift && GetAsyncKeyState(1) < 0;
+            if (!down) EndPress(); // Recover if mouse-up went to another window.
+            controller.HoldInput(down, down && pressedHere);
+            int pressed = TakePresses();
+            if (!paused || pose == null) pose = controller.Update(dt, cursor, monitors, scale, pressed);
+            sound.Tick(pose, pressed, controller.Purring, paused || !Visible);
             bool presented = Present(CenterPixel(), scale);
             healthTimer+=dt;
             if(!userHidden && (!presented || healthTimer>=.6)) {
@@ -177,6 +228,8 @@ namespace WangCai
                 EnsureVisible(!presented);
                 if(!presented) presented=Present(CenterPixel(),scale);
             }
+            drawnScale = presented ? scale : 0;
+            RefreshHitMode(PointToClient(cursor));
             Yarn ball = controller.Ball;
             if (ball.Enabled && ball.Visible)
             {
@@ -205,27 +258,62 @@ namespace WangCai
                 if(testFrames==22)menu.Items["fetch"].PerformClick();
                 if (testFrames == 42)
                 {
-                    testPassed = testPresents == testFrames && CheckWindow() && tray.Visible
+                    testPassed = testPresents == testFrames && tray.Visible
                         && ballWindow.Under(this) && ballWindow.CheckWindow();
+                    ToolStripMenuItem audio = (ToolStripMenuItem)menu.Items["sound"];
+                    testPassed &= audio.Checked && !sound.Enabled;
+                    audio.PerformClick();
+                    testPassed &= !audio.Checked && !sound.Enabled;
+                    audio.PerformClick();
+                    testPassed &= audio.Checked && !sound.Enabled;
                     menu.Items["paws"].PerformClick();
-                    testPassed &= !clickPaws && !rawMouse;
+                    testPassed &= !clickPaws && !rawMouse && CheckLiftModes();
                     menu.Items["paws"].PerformClick();
                     menu.Items["bones"].PerformClick();
                     menu.Items["pause"].PerformClick();
-                    testPassed &= paused && showBones && !timer.Enabled && ballWindow.Visible;
+                    testPassed &= paused && showBones && !timer.Enabled && !CanLift && CheckWindow() && ballWindow.CheckWindow();
                     menu.Items["visibility"].PerformClick();
-                    testPassed &= !Visible && !ballWindow.Visible;
+                    testPassed &= !Visible && !ballWindow.Visible && !CanLift;
                     menu.Items["visibility"].PerformClick();
                     menu.Items["pause"].PerformClick();
-                    testPassed &= Visible && timer.Enabled && ballWindow.CheckWindow() && ballWindow.Under(this);
+                    testPassed &= Visible && timer.Enabled && CanLift && ballWindow.CheckWindow() && ballWindow.Under(this);
                     menu.Items["ball"].PerformClick();
                     testPassed &= !ballWindow.Visible && !controller.Ball.Enabled;
                     menu.Items["exit"].PerformClick();
                 }
                 return;
             }
-            int interval = controller.IsResting ? 64 : 16;
+            int interval = controller.IsResting && !pressedHere ? 64 : 16;
             if (timer.Interval != interval) timer.Interval = interval;
+        }
+
+        // Probe the actual rendered pixels without moving the pointer or sending input.
+        bool CheckLiftModes()
+        {
+            ToolStripMenuItem lift = (ToolStripMenuItem)menu.Items["lift"];
+            if (!lift.Checked || !CanLift || Painted(Point.Empty) || HitClient(Point.Empty)) return false;
+            Point body = Point.Empty, fringe = Point.Empty;
+            int side = (int)Math.Ceiling(192 * drawnScale);
+            for (int y = 0; y < side && (body.IsEmpty || fringe.IsEmpty); y += 2)
+            for (int x = 0; x < side; x += 2)
+            {
+                Point pixel = new Point(x, y);
+                if (!Painted(pixel)) continue;
+                if (HitClient(pixel)) body = pixel; else fringe = pixel;
+            }
+            if (body.IsEmpty) return false;
+            if (!fringe.IsEmpty)
+            {
+                RefreshHitMode(fringe);
+                if (!CheckWindow()) return false;
+            }
+            RefreshHitMode(body);
+            if (!CheckWindow(true)) return false;
+            lift.PerformClick();
+            if (CanLift || lift.Checked || !CheckWindow()) return false;
+            lift.PerformClick();
+            RefreshHitMode(body);
+            return CanLift && lift.Checked && CheckWindow(true) && ballWindow.CheckWindow() && ballWindow.Under(this);
         }
 
         internal static bool Smoke()
@@ -241,8 +329,18 @@ namespace WangCai
         {
             timer.Stop();
             SetMouseInput(Visible && !paused && clickPaws);
+            if (!CanLift)
+            {
+                EndPress();
+                controller.HoldInput(false, false);
+            }
+            RefreshHitMode(PointToClient(System.Windows.Forms.Cursor.Position));
             if (!Visible || !controller.Ball.Enabled) ballWindow.Hide();
-            if (!Visible) return;
+            if (!Visible)
+            {
+                sound.Tick(pose ?? new Pose(), 0, controller.Purring, true);
+                return;
+            }
             if (paused) RenderFrame(0);
             else
             {
@@ -273,6 +371,16 @@ namespace WangCai
             ToolStripMenuItem paws = new ToolStripMenuItem("点击出爪") { Name = "paws", Checked = clickPaws };
             paws.Click += delegate { paws.Checked = clickPaws = !clickPaws; SyncPlayback(); };
             menu.Items.Add(paws);
+            ToolStripMenuItem lift = new ToolStripMenuItem("长按拎起") { Name = "lift", Checked = liftEnabled };
+            lift.Click += delegate { lift.Checked = liftEnabled = !liftEnabled; SyncPlayback(); };
+            menu.Items.Add(lift);
+            ToolStripMenuItem audio = new ToolStripMenuItem("声音") { Name = "sound", Checked = true };
+            audio.Click += delegate
+            {
+                audio.Checked = !audio.Checked;
+                sound.Enabled = !testing && audio.Checked;
+            };
+            menu.Items.Add(audio);
             ToolStripMenuItem ball = new ToolStripMenuItem("毛线球") { Name = "ball", Checked = controller.Ball.Enabled };
             ToolStripMenuItem fetch = new ToolStripMenuItem("去玩球") { Name = "fetch", Enabled = ball.Checked };
             ToolStripMenuItem recall = new ToolStripMenuItem("召回毛线球") { Name = "recall", Enabled = ball.Checked };
@@ -347,10 +455,12 @@ namespace WangCai
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !IsDisposed)
             {
+                EndPress();
                 SetMouseInput(false);
                 timer.Dispose();
+                sound.Dispose();
                 if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; }
                 if (trayIcon != null) { trayIcon.Dispose(); trayIcon = null; }
                 if (menu != null) { menu.Dispose(); menu = null; }
@@ -402,8 +512,9 @@ namespace WangCai
         const int WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
         const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
         const int WS_EX_TOPMOST = 8, WS_EX_APPWINDOW = 0x40000;
-        const int PetStyles = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        const int PetStyles = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         readonly int canvasSize;
+        bool interactive;
         Surface surface;
 
         protected SpriteWindow(string title, int side)
@@ -427,15 +538,30 @@ namespace WangCai
             {
                 CreateParams cp = base.CreateParams;
                 cp.ExStyle = (cp.ExStyle | PetStyles) & ~WS_EX_APPWINDOW;
+                if (!interactive) cp.ExStyle |= WS_EX_TRANSPARENT;
                 return cp;
             }
         }
+
+        protected void SetInteractive(bool enabled)
+        {
+            if (interactive == enabled) return;
+            int style = GetWindowLong(Handle, -20);
+            int next = enabled ? style & ~WS_EX_TRANSPARENT : style | WS_EX_TRANSPARENT;
+            if (SetWindowLong(Handle, -20, next) != 0) interactive = enabled;
+        }
+
+        protected bool Painted(Point pixel) { return surface != null && surface.Painted(pixel); }
+        protected virtual bool HitClient(Point pixel) { return false; }
+        protected static Point MousePoint(Message m) { return new Point(unchecked((int)m.LParam.ToInt64())); }
 
         protected override void WndProc(ref Message m)
         {
             switch (m.Msg)
             {
-                case 0x84: m.Result = new IntPtr(-1); return; // WM_NCHITTEST: HTTRANSPARENT
+                case 0x84: // WM_NCHITTEST: HTCLIENT only for the actual body.
+                    m.Result = new IntPtr(interactive && HitClient(PointToClient(MousePoint(m))) ? 1 : -1);
+                    return;
                 case 0x21: m.Result = new IntPtr(3); return;  // WM_MOUSEACTIVATE: MA_NOACTIVATE
             }
             base.WndProc(ref m);
@@ -455,12 +581,13 @@ namespace WangCai
             return surface.Present(this, center, scale);
         }
 
-        internal bool CheckWindow()
+        internal bool CheckWindow(bool expectsInput = false)
         {
             if (!IsHandleCreated || !IsWindowVisible(Handle)) return false;
             int style = GetWindowLong(Handle, -20); // GWL_EXSTYLE is a DWORD even on x64.
             const int required = PetStyles | WS_EX_TOPMOST;
             return (style & required) == required && (style & WS_EX_APPWINDOW) == 0
+                && ((style & WS_EX_TRANSPARENT) == 0) == expectsInput
                 && surface != null && surface.HasAlphaContent();
         }
 
@@ -528,6 +655,12 @@ namespace WangCai
                     ref source, 0, ref blend, 2); // ULW_ALPHA
             }
 
+            internal bool Painted(Point pixel)
+            {
+                return pixel.X >= 0 && pixel.X < Side && pixel.Y >= 0 && pixel.Y < Side
+                    && Marshal.ReadByte(bits, 4 * (pixel.Y * Side + pixel.X) + 3) != 0;
+            }
+
             internal bool HasAlphaContent()
             {
                 int[] pixels = new int[Side * Side];
@@ -569,6 +702,7 @@ namespace WangCai
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window,int cmd);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int w,int h,int flags);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr window, int index, int value);
         [DllImport("user32.dll", SetLastError = true)]
         static extern bool UpdateLayeredWindow(IntPtr window, IntPtr target, ref Point destination, ref Size size,
             IntPtr source, ref Point origin, uint key, ref Blend blend, uint flags);

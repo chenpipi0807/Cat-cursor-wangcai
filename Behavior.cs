@@ -3,7 +3,7 @@ using System.Drawing;
 
 namespace WangCai
 {
-    internal enum Mood { Free, Watch, Zoom, Stalk, Coil, Leap, Chase, Wrestle, Sleep, Wake, Decide }
+    internal enum Mood { Free, Watch, Zoom, Stalk, Coil, Leap, Chase, Nest, Sleep, Wake, Decide, Carry, Land }
 
     internal partial class Controller
     {
@@ -14,7 +14,51 @@ namespace WangCai
         double heldYaw,leapDistance,side,catchX,catchY,napLength;
         Point pillow,watchStart;
         bool toyNap,committed;
-        bool Stationary {get{return State==Mood.Watch || State==Mood.Coil || State==Mood.Wrestle || State==Mood.Sleep || State==Mood.Wake || State==Mood.Decide;}}
+        bool Stationary {get{return State==Mood.Watch || State==Mood.Coil || State==Mood.Nest || State==Mood.Sleep || State==Mood.Wake || State==Mood.Decide || Holding || State==Mood.Land;}}
+        public bool Purring {get{return (State==Mood.Nest && Age>.45) || (State==Mood.Sleep && Age<8) || p.Groom>.4;}}
+        public bool Carrying {get{return State==Mood.Carry;}}
+        public bool Holding {get;private set;}
+        bool wasDown;
+        double holdTime,swing;
+        public void HoldInput(bool down,bool hit){
+            if(down && !wasDown && hit){Holding=true;holdTime=0;}
+            if(!down){Holding=false;holdTime=0;}
+            wasDown=down;
+        }
+        bool HandleCarry(double dt,Point cursor,float scale){
+            if(Holding){
+                holdTime+=dt;
+                if(holdTime<.35)return true;
+                if(!Carrying){Release();Enter(Mood.Carry);strike=0;speed=0;forcePlay=false;}
+                double ax=Clamp(cursor.X,arena.Left+58*scale,arena.Right-58*scale);
+                double ay=Clamp(cursor.Y+43*scale,arena.Top+53*scale,arena.Bottom-65*scale);
+                swing+=(Clamp((X-ax)/scale,-28,28)-swing)*(1-Math.Exp(-dt*9));
+                X=(float)ax;Y=(float)ay;idle=0;return true;
+            }
+            if(Carrying){Enter(Mood.Land);speed=0;idle=quiet=0;nextPlay=5;burstLock=.6;}
+            if(State==Mood.Land){
+                swing*=Math.Exp(-dt*9);
+                if(Age<1.45 && Hyp(cursor.X-X,cursor.Y-Y)<185*scale)return true;
+                Release();
+            }
+            return false;
+        }
+
+        // Draw without replacement. The four fields change separate visible stages.
+        readonly Random rng=new Random();
+        readonly int[] deck=new int[144];
+        int remaining,previous=-1,opening,route,swat,finish;
+        internal int DemoPlan=-1;
+        internal int ChoosePlan(){
+            if(remaining==0){
+                for(int i=0;i<deck.Length;i++){int n=rng.Next(i+1);deck[i]=deck[n];deck[n]=i;}
+                remaining=deck.Length;
+                if(deck[remaining-1]==previous){deck[remaining-1]=deck[0];deck[0]=previous;}
+            }
+            int id=DemoPlan>=0?DemoPlan:deck[--remaining];previous=id;
+            opening=id%4;route=id/4%3;swat=id/12%4;finish=id/48;
+            return id;
+        }
         void Enter(Mood next){State=next;Age=0;heldYaw=p.Yaw;}
         void Release(){Ball.Grip=0;committed=false;StopPlay();Enter(Mood.Free);idle=quiet=0;walking=false;}
 
@@ -43,11 +87,15 @@ namespace WangCai
         // No desktop input is consumed. A user action always overrides a scripted beat.
         bool Personality(double dt,Point cursor,float scale,int pressed,bool moved,bool local,double d){
             Age+=dt;attentionLock-=dt;
+            if(HandleCarry(dt,cursor,scale)){
+                if(Holding && !Carrying && pressed!=0){Release();StartStrike(pressed,false);}
+                return true;
+            }
             bool shake=Shake(dt,cursor,scale);
             // An actual flick beats even a pointer reversal. Lock until the first catch,
             // not for a fixed number of frames; re-flicking retargets the same ball.
             if(local && Ball.Flicked && !resetToy){
-                Release();committed=autoPlay=chasing=true;strike=taps=0;
+                Release();ChoosePlan();committed=autoPlay=chasing=true;strike=taps=0;
                 cooldown=dribble=0;burstLock=1.25;forcePlay=false;
                 Enter(Mood.Chase);return true;
             }
@@ -92,7 +140,7 @@ namespace WangCai
                 }
             }
             if(!autoPlay)return false;
-            if(!local || (moved && manualGrace<=0 && !Ball.Flicked && State!=Mood.Wrestle)){
+            if(!local || (moved && manualGrace<=0 && !Ball.Flicked && State!=Mood.Nest)){
                 Release();taps=0;return false;
             }
             if(Ball.Flicked){Release();nextPlay=0;taps=0;return false;}
@@ -111,38 +159,43 @@ namespace WangCai
                     Grab(scale);return true;
                 }
                 break;
-            case Mood.Wrestle:
-                double grip=Pose.Ease(Age/.46)*(1-Pose.Ease((Age-2.13)/.65));
-                double pulse=KickBeat();
-                double centerX=Clamp(catchX-side*7*scale,arena.Left+72*scale,arena.Right-72*scale);
-                double centerY=Clamp(catchY-32*scale,arena.Top+68*scale,arena.Bottom-68*scale);
-                X+=(float)((centerX-X)*(1-Math.Exp(-dt*13)));
-                Y+=(float)((centerY-Y)*(1-Math.Exp(-dt*13)));
-                double nest=Pose.Ease((Age-2.13)/.69);
-                double bx=X+side*(7+3*pulse+51*nest)*scale,by=Y+(32-2*pulse-15*nest)*scale;
-                double blend=Pose.Ease(Age/.42);
-                Ball.Hold(catchX+(bx-catchX)*blend,catchY+(by-catchY)*blend,grip,side);
-                if(Age>=2.84){Ball.Grip=0;SleepHere(cursor,true);}
+            case Mood.Nest:
+                // Settle behind the ball, facing it. Keep the toy at the nose, never between the hips.
+                double grip=Pose.Ease((Age-.28)/.54)*(1-Pose.Ease((Age-2.1)/.72));
+                double centerX=Clamp(catchX-side*64*scale,arena.Left+70*scale,arena.Right-70*scale);
+                double centerY=Clamp(catchY-15*scale,arena.Top+68*scale,arena.Bottom-68*scale);
+                double blend=Pose.Ease(Age/.46);
+                X=(float)(nestX+(centerX-nestX)*blend);Y=(float)(nestY+(centerY-nestY)*blend);
+                Ball.Hold(catchX-side*7*grip*scale,catchY,grip,side);
+                if(Age>=2.84){Ball.Grip=0;
+                    if(finish==0)SleepHere(cursor,true);
+                    else {Release();taps=3;nextPlay=12;Enter(Mood.Decide);pillow=cursor;toyNap=false;}
+                }
                 return true;
             }
             return false;
         }
+        float nestX,nestY;
         void Grab(float scale){
             committed=false;side=Ball.X>arena.Left+arena.Width*.5?1:-1;
-            catchX=Clamp(Ball.X,arena.Left+82*scale,arena.Right-82*scale);
-            catchY=Clamp(Ball.Y,arena.Top+102*scale,arena.Bottom-44*scale);
-            Ball.Hold(Ball.X,Ball.Y,0,side);Enter(Mood.Wrestle);speed=0;
-        }
-        double KickBeat(){
-            double u=Pose.Sat((Age-.5)/1.6);
-            return .5-.5*Math.Cos(12*Math.PI*u);
+            nestX=X;nestY=Y;catchX=Ball.X;catchY=Ball.Y;
+            Ball.Hold(Ball.X,Ball.Y,0,side);Enter(Mood.Nest);speed=0;
         }
         void Details(double dt,double facing,double dx,double dy,float scale){
             double t=Age,k=1-Math.Exp(-dt*15);
             p.Coiled=State==Mood.Coil?Pose.Ease(t/.26):State==Mood.Leap?1-Pose.Ease(t/.09):0;
             p.Wiggle=State==Mood.Coil?Math.Sin(4*Math.PI*Pose.Sat((t-.24)/.86))*p.Coiled:0;
             p.Air=State==Mood.Leap?Math.Sin(Math.PI*Pose.Sat(t/.38)):0;
-            p.Hug=State==Mood.Wrestle?Ball.Grip:0;p.Kick=p.Hug*KickBeat();
+            p.Hug=State==Mood.Nest && finish==0?Ball.Grip:0;
+            p.Nuzzle=finish==0?p.Hug*Pose.Window(t,1,2.4,.6):0;
+            p.Held=Carrying?Pose.Ease(t/.18):State==Mood.Land?1-Pose.Ease(t/.18):0;
+            p.Sway=p.Held*(swing*.46+2*Math.Sin(t*5));
+            p.Landed=State==Mood.Land?Pose.Window(t,.06,.4,.15):0;
+            if(State==Mood.Coil){
+                if(opening==1)p.Tilt=Pose.Window(t,0,.78,.28);
+                if(opening==2)p.Paw=.75*Pose.Window(t,0,.69,.27);
+                if(opening==3)p.Blink=Pose.Window(t,.19,.62,.2);
+            }
             p.Dash=State==Mood.Zoom?Pose.Window(t,-.12,1.25,.18):0;
             p.Dream=State==Mood.Sleep?Pose.Window(t%4.6,1.6,2.45,.24)*Math.Sin(8*t):0;
             p.Open=State==Mood.Wake?Pose.Ease(t/.88):0;
@@ -153,7 +206,7 @@ namespace WangCai
             p.EyeX+=((watch?gaze:.25*gaze)-p.EyeX)*(1-Math.Exp(-dt*28));
             p.EyeY+=((watch?elev:0)-p.EyeY)*k;
             if(watch)p.Look+=k*(gaze-p.Look);
-            if(State==Mood.Wrestle)p.Look=-side*.35;
+            if(State==Mood.Nest)p.Look=-side*.16;
             if(State==Mood.Coil || State==Mood.Leap)p.Look=0;
         }
     }

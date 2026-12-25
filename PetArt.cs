@@ -18,7 +18,7 @@ namespace WangCai
         const int S=2;
 #endif
         const int W=192*S;
-        const int Cream=0xFFFAF0, Milk=0xFFFEF9, Ginger=0xEBA25D, Gold=0xF5B874, Rust=0xC9793B, Ink=0x493533;
+        const int Cream=0xFFF6E9, Milk=0xFFF8EE, Ginger=0xE99C55, Gold=0xF2B26D, Rust=0xD47A36, Ink=0x1F1818;
         const int Face=1, Ear=2, Hind=3, Tail=4;
         readonly int[] color=new int[W*W];
         readonly float[] depth=new float[W*W];
@@ -27,48 +27,47 @@ namespace WangCai
         internal static void Draw(Graphics g,Pose p,bool showBones) { painter.Paint(g,p,showBones); }
 #endif
         static readonly PetArt painter=new PetArt();
+        internal static bool Hit(double localX,double localY){
+            if(localX<0 || localY<0 || localX>=192 || localY>=192)return false;
+            return painter.depth[(int)(localY*S)*W+(int)(localX*S)]>0;
+        }
         V across,up,front,fx,fy,fz;
         Rig rig;
         Pose pose;
         double floorY;
         V Project(V a) {return new V(96+V.Dot(across,a),floorY-V.Dot(up,a),V.Dot(front,a));}
         V Head(V a) {return rig.head+fx*a.x+fy*a.y+fz*a.z;}
-        static int Shade(int rgb,int mul) {
-            return unchecked((int)0xFF000000u) | ((((rgb&0xff00ff)*mul)>>8)&0xff00ff) | ((((rgb&0xff00)*mul)>>8)&0xff00);
-        }
         static bool Oval(double x,double y,double rx,double ry) {return x*x/(rx*rx)+y*y/(ry*ry)<1;}
         int Features(double x,double y,double z)
         {
             double a=Math.Abs(x);
-            // The ginger cap is split by a tall, slightly off-centre white blaze.
-            double edge=9.2-.23*y+1.3*Math.Sin(y*.19)+(x>0?-1.7:2.7);
-            if(a>edge && y> (x>0?4:8)+.34*(18-a)+.18*(z-17) + .035*(a-18)*(a-18) && z>-16) {
-                double line=a+.26*y;
-                if(y>12 && (Math.Abs(line-17)<(y-12)*.16 || Math.Abs(line-23)<(y-12)*.13))return Ginger;
-                return x>0?Ginger:Gold;
+            // Scalp coordinates, not camera coordinates. Two asymmetric patches
+            // run from the front ear roots along the crown, leaving the nape white.
+            bool wide=x>0;
+            double edge=wide?5.4+.018*(y-13)*(y-13):7.6+.032*(y-20)*(y-20);
+            double back=-2.8+.032*(a-17)*(a-17);
+            // The larger patch skirts the brow and curls downward past the outer eye corner.
+            double brow=wide?4.65+.026*(a-12)*(a-12)-10.7*Pose.Ease((a-16)/6)+.33*Math.Max(0,a-24)
+                            :11.7+.052*(a-16)*(a-16);
+            bool patch=z>back && a>edge && y>brow && (a-edge)*(y-brow)>2.8;
+            if(patch && !(wide && z>12 && Oval(a-11.4,y+1.9,6.9,7.8))){
+                double tuft=a-.12*z;
+                if(y>12 && z>5 && Math.Abs(tuft-13)<.075*(y-12))return 0xE99E54;
+                return wide?0xF0AD65:0xF3B572;
             }
             if(z<4)return Cream;
-            double dx=a-12,dy=y+2.1-.08*dx;
+            double dx=a-11.4,dy=y+1.9;
             double closed=rig.blink;
-            double height=6.35*(1-closed);
+            double height=5.6*(1-closed);
             if(closed>.82) {
-                if(Math.Abs(dx)<5.3 && Math.Abs(dy-.078*dx*dx+1.5)<1.05)return Ink;
-            } else if(Oval(dx,dy,5.95,height+.4)) {
-                if(!Oval(dx,dy+.5,5.2,height-.55))return Ink;
-                double pupil=dx+.88-(x<0?-1:1)*pose.EyeX*2.55;
-                dy-=pose.EyeY*1.7;
-                if(Oval(pupil+(x<0?-2.05:1.45),dy-2.15,1.5,1.57))return 0xFFFFFF;
-                if(Oval(pupil-(x<0?-1:1.65),dy+1.7,.58,.58))return 0xFFF6D7;
-                if(Oval(pupil,dy-.95,3.83+.88*Math.Max(pose.Dash,pose.Coiled),5.55))return 0x282229;
-                return dy<-2.3?0xC1BA74:0x81764C;
+                if(Math.Abs(dx)<4.1 && Math.Abs(dy-.07*dx*dx+.7)<.93)return Ink;
+            } else {
+                double pupil=dx+.48-(x<0?-1:1)*pose.EyeX*1.58;
+                if(Oval(pupil,dy-pose.EyeY*1.18,4.3+.46*Math.Max(pose.Dash,pose.Coiled),height))return Ink;
+                if(Oval(dx,dy,6.2,height+1.75))return 0xFFFFFF;
             }
-            if(Oval(a-18,y+9,4.4,1.65))return 0xFAD7C9;
-            if(a<3 && y< -6.5 && y> -9.8+Math.Pow(a,1.45)*.66) return y< -8.8?0xBE6570:0xEF8B92;
-            if(a<.54 && y< -9 && y> -11.1)return Ink;
-            if(Oval(a-2.45,y+10.6,2.95,2.25)&&!Oval(a-2.45,y+10.1,2.4,1.7)&&y< -10.6)return Ink;
-            double tongue=pose.Groom*(.63+.37*Math.Sin(pose.Time*10))+pose.Purr;
-            if(tongue>.16 && Oval(x,y+12.2,2.3,3.6*tongue))return 0xF38491;
-            if(Oval(a-6,y+10,6,4.6))return Milk;
+            if(Oval(a-17,y+8.8,3.7,1.4))return 0xFFDAC8;
+            if(Oval(x,y+6,1.9,1.22))return 0xF1928C;
             return Cream;
         }
 
@@ -90,43 +89,50 @@ namespace WangCai
                         V n=across*a+up*b+front*z;
                         double x=V.Dot(n,fx),y=V.Dot(n,fy),f=V.Dot(n,fz);
                         if(kind==Face)c=Features(x*30,y*25,f*25);
-                        else if(f>.46 && Math.Abs(x)<.63 && param<.91 && param>.06)c=param<.3?0xF5A299:0xF8B4AB;
+                        else {
+                            int side=V.Dot(center-rig.head,fx)>0?1:-1;
+                            // One continuous coat from brow to root, rim and back. Only the
+                            // forward-facing inner triangle is skin, not a second coat.
+                            V local=center-rig.head+n*rx;
+                            double lateral=V.Dot(local,fx)*side,vertical=V.Dot(local,fy);
+                            double hEar=(vertical-19)/(22-pose.Nap*9);
+                            double centerline=17.3+7*hEar+pose.Nap*3*hEar;
+                            double seam=(side>0?30.5:27.5)-.34*(lateral-16)-pose.Nap*4;
+                            double inside=side>0?6.4:8.8;
+                            if(vertical<seam && lateral>inside)
+                                c=side>0?0xF0AD65:0xF3B572;
+                            if(f>.32 && hEar>.055 && hEar<1 && Math.Abs(lateral-centerline)<(8.4-7.65*hEar))c=0xF8B4AB;
+                        }
                     } else if(kind==Hind) {
                         double along=param-.17*b;
                         if(along>.08 && along<.69)c=along>.38 && along<.48?Rust:Ginger;
                     } else if(kind==Tail) {
-                        if(param<.11)c=Cream;else if(param>.94)c=Gold;
+                        if(param<.24)c=0xB96434;else if(param>.86)c=0xF4BA77;
                     }
-                    double light=.71*b-.34*a+.58*z;
-                    int lum=(int)(250+Math.Min(6,light*12)-Math.Max(0,.34-light)*17);
-                    if(kind!=Face && kind!=Ear)lum=(int)(243+(lum-243)*.48);
-                    if(rgb==Cream && kind==0 && center.y<10)lum-=3;
-                    color[pos]=Shade(c,lum);
+                    color[pos]=unchecked((int)0xff000000)|c;
                 }
             }
         }
         void Ball(V c,double r,int rgb){Blob(c,r,r,r,rgb,0,0);}
         void Outline()
         {
-            // Thin cocoa key line and a light sticker rim keep white fur readable on white windows.
-            const int mid=2*S,diag=3*S/2,thin=S/2;
+            // A single paper-white silhouette, never a dark outline around the fur.
+            const int mid=3*S,diag=2*S;
             for(int y=mid;y<W-mid;y++)for(int x=mid;x<W-mid;x++) {
                 int i=y*W+x;float d=depth[i];
                 if(d==0) {
-                    if(depth[i-thin]+depth[i+thin]+depth[i-thin*W]+depth[i+thin*W]>0)color[i]=unchecked((int)0xff815f4e);
-                    else if(depth[i-mid]+depth[i+mid]+depth[i-W*mid]+depth[i+W*mid]+depth[i-diag*W-diag]+depth[i+diag*W+diag]+depth[i-diag*W+diag]+depth[i+diag*W-diag]>0)color[i]=unchecked((int)0xffFFFEF9);
+                    if(depth[i-mid]+depth[i+mid]+depth[i-W*mid]+depth[i+W*mid]+depth[i-diag*W-diag]+depth[i+diag*W+diag]+depth[i-diag*W+diag]+depth[i+diag*W-diag]>0)color[i]=unchecked((int)0xffFFFEF9);
                     continue;
                 }
-                if(depth[i-thin]*depth[i+thin]*depth[i-thin*W]*depth[i+thin*W]==0)color[i]=unchecked((int)0xff916e5a);
-                else if(d-depth[i-S]>14 || d-depth[i+S]>14 || d-depth[i-S*W]>14 || d-depth[i+S*W]>14)
-                    color[i]=Shade(color[i],195);
+                if(color[i]==unchecked((int)0xff000000|Cream) && depth[i-S]>0 && depth[i+S]>0 && depth[i+S*W]>0 &&
+                   (d-depth[i-S]>17 || d-depth[i+S]>17 || d-depth[i+S*W]>17))color[i]=unchecked((int)0xffF4E2CB);
             }
         }
         void Build()
         {
             Array.Clear(depth,0,depth.Length);Array.Clear(color,0,color.Length);
             for(int j=1;j<rig.tail.Length;j++)for(int h=0;h<3;h++) {
-                double s=(h+1)/3.0,k=(j-1+s)/18.0,rad=5.85-1.4*k;
+                double s=(h+1)/3.0,k=(j-1+s)/18.0,rad=6.95-1.45*k;
                 int c=k% .19<.063?Rust:Gold;
                 Blob(V.Lerp(rig.tail[j-1],rig.tail[j],s),rad,rad,rad,c,Tail,k);
             }
@@ -137,7 +143,8 @@ namespace WangCai
                     double f=j/12.0;
                     V v=f<.5?V.Lerp(a,b,2*f):V.Lerp(b,c,2*f-1);
                     double r=(fore?8.7:11.4)*(1-f)+5.4*f;
-                    Blob(v,r,r,r,Cream,fore?0:Hind,i==2?f:(f+.18));
+                    // Looking from behind, screen-right is local -X. Only that thigh is ginger.
+                    Blob(v,r,r,r,Cream,i==2?Hind:0,f);
                 }
                 Blob(c+new V(0,.35,1.6),6.7,5.6,6.6,Milk,0,0);
             }
@@ -145,20 +152,22 @@ namespace WangCai
                 double f=i/12.0;
                 double rad=18.9-1.35*Math.Sin(f*Math.PI)-f;
                 V v=V.Lerp(rig.hip,rig.chest,f);v.y+=1.8*Math.Sin(f*Math.PI);
-                Blob(v,rad,Math.Min(v.y+1,rad*.94),rad,Cream,0,0);
+                Blob(v,rad,Math.Max(5,Math.Min(v.y+1+17*pose.Held,rad*.94)),rad,Cream,0,0);
             }
             for(int j=0;j<5;j++) Ball(V.Lerp(rig.chest,rig.head,j*.2),16-j*.4,Cream);
+            HeadVolumes();Outline();
+        }
+        void HeadVolumes(){
             for(int s=-1;s<=1;s+=2) {
                 double twitch=Math.Pow(Math.Max(0,Math.Cos(pose.Time*3.7+s)),20)*3;
                 for(int j=0;j<=17;j++) {
                     double f=j/17.0;
-                    V e=Head(new V(s*(16+6*f+twitch*f+pose.Nap*4*f),14+20*f-pose.Nap*7*f,1-3*f));
-                    double w=11.5-9*f;
-                    Blob(e,w,w*.9,w*.76,j>14?Cream:(s<0?Gold:Ginger),Ear,f);
+                    V e=Head(new V(s*(16.5+7.5*f+twitch*f+pose.Nap*4*f),14+29*f-pose.Nap*10*f,-1.8-8*f));
+                    double w=14-11.6*f;
+                    Blob(e,w,w*.84,w*.69,Cream,Ear,f);
                 }
             }
             Blob(rig.head,30,25,25,Cream,Face,0);
-            Outline();
         }
         void Bone(Color c,params V[] points) {
             V last=Project(points[0]);
@@ -170,6 +179,17 @@ namespace WangCai
             }
         }
         internal static int[] CatPixels(Pose p,bool bones){return painter.Compose(p,bones);}
+#if !MAC
+        // Orthographic view down the local up axis, nose towards the bottom.
+        internal static void Crown(Graphics g){
+            var a=painter;
+            a.Compose(new Pose(),false);
+            a.across=a.fx;a.up=a.fz*(-1);a.front=a.fy;
+            a.rig.head=new V(0,0,0);a.floorY=96;
+            Array.Clear(a.color,0,a.color.Length);Array.Clear(a.depth,0,a.depth.Length);
+            a.HeadVolumes();a.Outline();a.Blit(g);
+        }
+#endif
         int[] Compose(Pose p,bool bones)
         {
             pose=p;rig=new Rig(p);
@@ -186,19 +206,8 @@ namespace WangCai
             for(int j=(int)((floorY-r)*S);j<=(floorY+r)*S;j++)for(int i=(int)((98-w)*S);i<=(98+w)*S;i++){
                 if(color[j*W+i]!=0)continue;
                 double sx=(i/(double)S-98)/w,sy=(j/(double)S-floorY)/r;
-                int alpha=(int)(50*Pose.Ease(1.6*(1-sx*sx-sy*sy)));
+                int alpha=(int)(50*(1-p.Held)*Pose.Ease(1.6*(1-sx*sx-sy*sy)));
                 color[j*W+i]=(alpha<<24)|(alpha/5<<16)|(alpha/7<<8)|alpha/6;
-            }
-            {
-                for(int s=-1;s<=1;s+=2){
-                    V n=fx*(.79*s)+fz*.59;
-                    if(V.Dot(n,front)<.04)continue;
-                    for(int j=0;j<2;j++) {
-                        V start=Project(Head(new V(22*s,-7-3*j,14)));
-                        V end=Project(Head(new V(37*s,-5-9*j,16)));
-                        PlayArt.Line(color,W,start.x*S,start.y*S,end.x*S,end.y*S,.48*S,unchecked((int)0xffa28b7c));
-                    }
-                }
             }
             if(p.Dash>.25 || p.Air>.37){
                 double dir=h>=0?-1:1;
@@ -222,13 +231,16 @@ namespace WangCai
                 Bone(Color.MediumPurple,rig.tail);
                 for(int i=0;i<4;i++)Bone(i%2==0?Color.DeepSkyBlue:Color.Crimson,rig.root[i],rig.joint[i],rig.pad[i]);
                 Bone(Color.DarkOrange,rig.hip,rig.chest,rig.head);
-                Bone(Color.SeaGreen,Head(new V(-21,30,0)),rig.head,Head(new V(21,30,0)));
+                Bone(Color.SeaGreen,Head(new V(-24,43,0)),rig.head,Head(new V(24,43,0)));
             }
             return color;
         }
 #if !MAC
         void Paint(Graphics g,Pose p,bool bones) {
             Compose(p,bones);
+            Blit(g);
+        }
+        void Blit(Graphics g){
             BitmapData bits=image.LockBits(new Rectangle(0,0,W,W),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
             try{Marshal.Copy(color,0,bits.Scan0,color.Length);}finally{image.UnlockBits(bits);}
             GraphicsState state=g.Save();

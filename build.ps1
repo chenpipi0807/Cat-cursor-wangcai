@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    $common = '/nologo','/optimize+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','Desktop.cs','Motion.cs','PetArt.cs','Program.cs','Play.cs','Behavior.cs','Gallery.cs'
+    $common = '/nologo','/optimize+','/codepage:65001','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','Desktop.cs','Motion.cs','PetArt.cs','Program.cs','Play.cs','Behavior.cs','Gallery.cs','Audio.cs'
     $proof = Join-Path $env:TEMP ('WangCaiProof-' + [guid]::NewGuid().ToString('N') + '.exe')
     & $compiler /define:PROOF /target:exe "/out:$proof" @common
     if ($LASTEXITCODE) {throw 'Build failed'}

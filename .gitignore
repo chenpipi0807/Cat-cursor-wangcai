@@ -6,3 +6,6 @@ obj/
 publish/
 .DS_Store
 .vs/
+Sounds/
+*.wav
+*.mp3

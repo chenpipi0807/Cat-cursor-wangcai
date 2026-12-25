@@ -12,6 +12,11 @@ with tempfile.TemporaryDirectory() as temp:
     folder = app/'Contents'/'MacOS'
     folder.mkdir(parents=True)
     (app/'Contents'/'Resources').mkdir()
+    if len(sys.argv)>3:
+        sounds=app/'Contents'/'Resources'/'Sounds'
+        sounds.mkdir()
+        for track in ('pat.wav','pats.wav','purr.wav'):
+            shutil.copy2(Path(sys.argv[3])/track,sounds/track)
     for item in published.iterdir():
         if item.is_file() and item.suffix != '.pdb':
             shutil.copy2(item, folder/item.name)

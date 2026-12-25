@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="../Motion.cs" />
     <Compile Include="../Behavior.cs" />
+    <Compile Include="../Audio.cs" />
     <Compile Include="../PetArt.cs" />
     <Compile Include="../Play.cs" />
     <Compile Include="MacApp.cs" />

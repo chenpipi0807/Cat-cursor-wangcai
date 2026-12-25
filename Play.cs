@@ -68,12 +68,12 @@ namespace WangCai
         public int Pushes {get;private set;}
         public void Recall(){resetToy=true;}
         public void Fetch(){forcePlay=true;}
-        public void FindCat(){ready=false;Release();speed=0;strike=0;taps=3;forcePlay=false;nextPlay=8;manualGrace=0;}
+        public void FindCat(){ready=false;HoldInput(false,false);Release();speed=0;strike=0;taps=3;forcePlay=false;nextPlay=8;manualGrace=0;}
         void StopPlay(){chasing=aimBall=autoPlay=false;push=playTime=0;}
         double BallAngle(float scale){return Math.Atan2(Ball.X-X,(Ball.Y-Y-12*scale)/.34);}
         void StartStrike(int key,bool aim){strike=key;elapsed=0;aimBall=aim;hit=false;}
         void AdvanceGame(double dt,Point cursor,Rectangle screen,Rectangle[] displays,float scale,int pressed,bool moved) {
-            Ball.Tick(dt,cursor,last,screen,displays,scale,resetToy);
+            Ball.Tick(dt,cursor,Holding||Carrying?cursor:last,screen,displays,scale,resetToy);
             bool local=Ball.Visible && screen.Contains((int)Ball.X,(int)Ball.Y);
             nextPlay=Math.Max(0,nextPlay-dt);manualGrace=Math.Max(0,manualGrace-dt);
             double d=Hyp(Ball.X-X,Ball.Y-Y-12*scale)/scale;
@@ -99,7 +99,7 @@ namespace WangCai
             if(Ball.Flicked){quiet=1.75;nextPlay=0;}
             if(requested)manualGrace=1.3;
             if(requested || (!chasing && strike==0 && nextPlay==0 && (taps==0 || quiet>56) && quiet>2.3 && idle>.4)){
-                chasing=autoPlay=true;playTime=push=dribble=0;taps=0;strike=0;Enter(Mood.Stalk);return;
+                ChoosePlan();chasing=autoPlay=true;playTime=push=dribble=0;taps=0;strike=0;Enter(Mood.Stalk);return;
             }
             if(!chasing)return;
             playTime+=dt;
@@ -117,7 +117,7 @@ namespace WangCai
                 return;
             }
             if(autoPlay && strike==0 && taps==0 && cooldown<=0 && d<72 && Math.Abs(Angle(BallAngle(scale)-p.Yaw))<.48){
-                StartStrike((Hits&1)==0?1:2,true);
+                StartStrike(swat==0?1:swat==1?2:swat==2?3:((Hits&1)==0?2:1),true);
             }
         }
         double KickAngle(float scale,double curve){
@@ -151,7 +151,7 @@ namespace WangCai
                         double dy=p.AimY-(23+.34*(pad.z*cs-pad.x*sn)-Math.Sqrt(1-.34*.34)*pad.y);
                         if(Hyp(dx,dy)>23)continue;
                         double a=KickAngle(scale,i==0?.27:-.27),kick=(strike==3?740:525)*scale;
-                        if(autoPlay && taps==0){push=1.48;dribble=.19;kick=355*scale;}
+                        if(autoPlay && taps==0){push=swat==3?1.58:swat==2?.54:1.05;dribble=.19;kick=(swat==2?615:swat==3?265:355)*scale;}
                         Ball.Kick(Math.Sin(a)*kick,Math.Cos(a)*kick*.69);
                         hit=true;Hits++;taps++;cooldown=.64;break;
                     }

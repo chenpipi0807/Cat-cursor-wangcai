@@ -13,6 +13,7 @@ namespace WangCai
         {
             PetForm.EnableDpi();
             Application.EnableVisualStyles();
+            if(args.Length>0 && args[0]=="--check-audio"){using(var s=new PetSound())return s.Ready?0:2;}
             if(args.Length>0 && args[0]=="--preview") {Proof();return 0;}
             if(args.Length>0 && args[0]=="--test") {
                 try{Simulate();}catch(Exception ex){Console.Error.WriteLine("Failed: "+ex.Message);return 1;}
@@ -100,7 +101,7 @@ namespace WangCai
                 if((left>.9)!=((key&1)>0) || (right>.9)!=((key&2)>0) || c.Hits==0)throw new Exception("paw");
             }
             foreach(int mode in new int[]{0,1}) {
-                var c=new Controller();c.Ball.Enabled=mode>0;
+                var c=new Controller{DemoPlan=0};c.Ball.Enabled=mode>0;
                 int steps=0,reverse=0;
                 for(int i=0;i<1800;i++) {
                     int y=i<500?350+i:i<1100?1350-i:i<1200?1030:300;
