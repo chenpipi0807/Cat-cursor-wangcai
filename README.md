@@ -1,0 +1,66 @@
+# 旺财 · Cat Cursor for Desktop
+
+一只住在桌面上的橘白猫。鼠标慢慢挪，它假装没看见；你拨一下毛线球，它就顾不上你了。
+
+> **非官方复刻，致敬原作。** 本项目复刻的是 [@bitan_builds](https://x.com/bitan_builds) 的网页作品 [Cat cursor · Play](https://cat-cursor-xi.vercel.app/#play) 的交互体验，不是原作者的项目、官方移植或原站源码镜像。推荐先体验[原作的动作页](https://cat-cursor-xi.vercel.app/#sheet)。
+
+![旺财抬爪、拍球和冲刺](play.png)
+
+旺财的花纹参考了自家的猫。桌面版用 C# 重新实现骨架、动作、绘制与系统窗口，不替换系统指针。仓库不含原站脚本、录音、提取的动作数据或宠物原照片。所有展示图来自本项目的渲染器，程序运行不需要这些图片。
+
+## 逗逗它
+
+让指针**划过毛线球，不用按键**。球按划动方向滚出去，撞边会反弹。此时把鼠标移开，旺财会优先追球；再拨一次可以改变方向。球独立留在桌面，位于猫后面，不会盖住脸。
+
+想看完整动作，打开菜单选 **去玩球**，然后停一会儿。旺财压低身子，扭两下屁股，扑出去，推着球跑。抓到后用前爪抱住、后腿连蹬六下，趴在旁边睡觉。它会慢慢睁眼、伸懒腰，再看指针离得多远，决定追上去还是留在原地。
+
+![玩球到睡醒的五组连续采样，每行从左到右](docs/play-sequence.png)
+
+把鼠标挪到旺财身边画一小段弧线，看眼神先动、脑袋跟上。想逗它冲刺，快速左右来回晃几次。左键、右键、左右键几乎同时按下，分别对应左爪、右爪和双爪。**两个窗口都穿透鼠标，点击仍会操作下面的应用**，请在空白处试。
+
+![偷看、突然冲刺和出爪的三个动作组](docs/pointer-sequence.png)
+
+## 桌面控制
+
+Windows 右键通知区域的猫咪图标；Mac 点击菜单栏的「旺财」。如果旧版正在运行，请先从菜单退出，再运行新版。
+
+- **找回旺财**：解除隐藏与暂停，回到鼠标附近。**召回毛线球**：把球放回当前屏幕。
+- **显示骨骼**：查看实时求解的四肢、脊柱与尾巴。也可以关闭玩具或点击出爪，调整大小、暂停、隐藏或退出。
+- 仅在本机计算。不上传或保存鼠标轨迹，不监听键盘，不设置开机自启，当前版本没有声音。
+
+<details><summary>更多角度、基础动作和骨架</summary>
+
+![旺财多角度造型与真实骨架](preview.png)
+
+</details>
+
+## 从源码运行 2.2
+
+**Windows 10 / 11 x64**（.NET Framework 4.8）：在仓库根目录运行：
+
+```powershell
+powershell -File .\build.ps1
+```
+
+脚本会生成动作图，执行行为回归，短暂创建真实的猫窗、球窗和托盘自检。测试通过后双击 `旺财-2.2.exe`。发行版只需这一个文件。
+
+**macOS 12+ 实验版**（构建需要 .NET 8 SDK）：
+
+```sh
+dotnet run --project Mac/WangCai.Mac.csproj -c Release
+```
+
+如需打包，以下以 Apple Silicon 为例。Intel 改为 `osx-x64`。第二步使用 Python 3 与 [rcodesign](https://github.com/indygreg/apple-platform-rs) 生成本地开发签名。
+
+```sh
+dotnet publish Mac/WangCai.Mac.csproj -r osx-arm64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -c Release -o publish/osx-arm64
+python3 Mac/bundle.py publish/osx-arm64 rcodesign
+```
+
+Mac 两种架构已在 Windows 上交叉编译和检查包结构，尚未在 Mac 真机测试。开发包未获 Apple Developer ID 签名或公证，可能被系统拦截。不要关闭系统安全保护。
+
+## 实现与测试
+
+`Behavior.cs` 判断什么时候追、扑、睡或醒；`Motion.cs` 计算转向、步态和三维关节；`Play.cs` 负责拨球、摩擦、反弹和击球；`PetArt.cs` 把体积投影为带花纹的贴纸轮廓。两个平台共享这一套逻辑，分别由 `Desktop.cs` 与 `Mac/MacApp.cs` 呈现。
+
+`Program.cs` 与 `Gallery.cs` 用模拟指针轨迹测试行为，不向系统发送鼠标事件。上面的两张动作表使用固定时间步长驱动实际控制器，每行从左到右取六个时刻，以猫为中心重新构图。它们不是运行时播放的序列帧。

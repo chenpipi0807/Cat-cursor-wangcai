@@ -1,0 +1,8 @@
+*.exe
+*.pdb
+*.zip
+bin/
+obj/
+publish/
+.DS_Store
+.vs/
