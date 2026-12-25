@@ -1,0 +1,123 @@
+name: Build and release WangCai
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wangcai-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.version.outputs.number }}
+    steps:
+      - id: version
+        shell: bash
+        run: |
+          version=2.3.0
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            version=${GITHUB_REF_NAME#v}
+          fi
+          echo "number=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Compile and run behavior tests
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.number }}
+        run: |
+          ./build.ps1 -Headless -Version $env:VERSION
+          $exe = "旺财-$env:VERSION.exe"
+          if (!(Test-Path $exe)) { throw 'Missing executable' }
+          Compress-Archive -LiteralPath $exe, 'README.md' -DestinationPath WangCai-Windows-x64.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-x64
+          path: WangCai-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [osx-arm64, osx-x64]
+    env:
+      RID: ${{ matrix.rid }}
+      WANGCAI_VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish, sign locally and verify the unpacked app
+        shell: bash
+        run: |
+          dotnet publish Mac/WangCai.Mac.csproj -c Release -r "$RID" --self-contained \
+            -p:Version="$WANGCAI_VERSION" -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -o "publish/$RID"
+          python3 Mac/bundle.py "publish/$RID" codesign
+          ditto -x -k "publish/WangCai-$RID.zip" "$RUNNER_TEMP/check"
+          app="$RUNNER_TEMP/check/WangCai.app"
+          test -x "$app/Contents/MacOS/WangCai"
+          codesign --verify --strict --verbose=2 "$app"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.rid }}
+          path: publish/WangCai-${{ matrix.rid }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [windows, macos]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Check all three archives and publish together
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          archives=(WangCai-Windows-x64.zip WangCai-osx-arm64.zip WangCai-osx-x64.zip)
+          for file in "${archives[@]}"; do unzip -tq "$file"; done
+          sha256sum "${archives[@]}" > SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          ### 选择适合你的版本
+          - **Windows 10 / 11**：下载 `WangCai-Windows-x64.zip`，解压后运行程序。
+          - **Mac（M 系列）**：下载 `WangCai-osx-arm64.zip`。
+          - **Mac（Intel）**：下载 `WangCai-osx-x64.zip`。
+
+          请先退出旧版旺财。Mac 版内含运行时，使用本地开发签名，未经 Apple 公证；Windows 版未做商业签名。公开包不含第三方录音。
+
+          非官方桌面复刻，致敬 [Cat cursor](https://cat-cursor-xi.vercel.app/#play)。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "${archives[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "旺财 $GITHUB_REF_NAME" --notes-file notes.md

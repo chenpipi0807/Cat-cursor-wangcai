@@ -6,6 +6,12 @@
 
 ![旺财抬爪、拍球和冲刺](play.png)
 
+### 下载桌面版
+
+[Windows 10 / 11 x64](https://github.com/chenpipi0807/Cat-cursor-wangcai/releases/latest/download/WangCai-Windows-x64.zip) · [Mac M 系列](https://github.com/chenpipi0807/Cat-cursor-wangcai/releases/latest/download/WangCai-osx-arm64.zip) · [Mac Intel](https://github.com/chenpipi0807/Cat-cursor-wangcai/releases/latest/download/WangCai-osx-x64.zip) · [全部版本与校验值](https://github.com/chenpipi0807/Cat-cursor-wangcai/releases)
+
+下载后先解压，退出旧版再运行。Mac 版仅使用本地开发签名，没有 Apple 公证，Windows 版未做商业签名。公开下载包不含第三方音效。
+
 旺财的花纹参考了自家的猫。桌面版用 C# 重新实现骨架、动作、绘制与系统窗口，不替换系统指针。仓库不含原站脚本、录音、提取的动作数据或宠物原照片。所有展示图来自本项目的渲染器，程序运行不需要这些图片。
 
 ## 逗逗它
@@ -20,7 +26,7 @@
 
 把鼠标挪到旺财身边画一小段弧线，看眼神先动、脑袋跟上。想逗它冲刺，快速左右来回晃几次。左键、右键、左右键几乎同时按下，分别对应左爪、右爪和双爪。
 
-**在旺财身上按住左键 0.35 秒**，拖到新位置后松手。开启「长按拎起」时，猫身会接收点击；关掉就恢复完全穿透。毛线球一直穿透，点击球或空白处仍会操作下方应用。
+**在旺财身上按住左键 0.35 秒**，拖到新位置后松手。拎起后影子会缩小，松手时它会加速下落、眯眼屈腿，轻轻弹一下再站稳。开启「长按拎起」时，猫身会接收点击；关掉就恢复完全穿透。深橙色毛线球一直穿透，点击球或空白处仍会操作下方应用。
 
 ![偷看、突然冲刺、出爪和拎起的四个动作组](docs/pointer-sequence.png)
 
@@ -47,7 +53,7 @@ Windows 右键通知区域的猫咪图标；Mac 点击菜单栏的「旺财」�
 
 </details>
 
-## 从源码运行 2.2
+## 从源码运行
 
 **Windows 10 / 11 x64**（.NET Framework 4.8）：在仓库根目录运行：
 
@@ -55,7 +61,7 @@ Windows 右键通知区域的猫咪图标；Mac 点击菜单栏的「旺财」�
 powershell -File .\build.ps1
 ```
 
-脚本会生成动作图，执行行为回归，短暂创建真实的猫窗、球窗和托盘自检。测试通过后双击 `旺财-2.2.exe`。发行版只需这一个文件。
+脚本会生成动作图，执行行为回归，短暂创建真实的猫窗、球窗和托盘自检。测试通过后双击 `旺财-2.3.0.exe`。用 `-Headless` 可跳过窗口和演示图，仅运行模拟测试与编译。
 
 **macOS 12+ 实验版**（构建需要 .NET 8 SDK）：
 
@@ -70,7 +76,11 @@ dotnet publish Mac/WangCai.Mac.csproj -r osx-arm64 --self-contained -p:PublishSi
 python3 Mac/bundle.py publish/osx-arm64 rcodesign
 ```
 
-Mac 两种架构已在 Windows 上交叉编译和检查包结构，尚未在 Mac 真机测试。开发包未获 Apple Developer ID 签名或公证，可能被系统拦截。不要关闭系统安全保护。
+在 Mac 上可把 `rcodesign` 替换为系统的 `codesign`。打包校验不能代替真机交互测试。请不要关闭系统安全保护。
+
+## 自动发布
+
+在 [GitHub Actions](https://github.com/chenpipi0807/Cat-cursor-wangcai/actions/workflows/release.yml) 选择 **Run workflow** 可试编译三个平台，不会发布。维护者在准备好的提交上推送 `v主版本.次版本.修订号` 格式的新标签即可正式发布，例如 `git tag v2.3.1`、`git push origin v2.3.1`。三个构建都通过后，工作流把压缩包和 SHA-256 校验清单一起放入 GitHub Releases。
 
 ## 实现与测试
 
